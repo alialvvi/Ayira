@@ -1,0 +1,6 @@
+{
+  "name": "Aaiyra",
+  "description": "Aaiyra AI voice assistant with real-time Gemini Live voice, wake-word listening, Google Sign-In, and Owner Dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
