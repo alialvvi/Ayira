@@ -1,0 +1,233 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapOwner() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'alialvvi27@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapOwner() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- ENTITY VALIDATORS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.role in ['owner', 'member'] &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVoiceSettings(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.wakeWordEnabled is bool &&
+             data.wakePhrase is string && data.wakePhrase.size() >= 2 && data.wakePhrase.size() <= 40 &&
+             data.autoListenLoop is bool &&
+             data.voiceSpeed is number && data.voiceSpeed >= 0.5 && data.voiceSpeed <= 2.0 &&
+             data.voicePitch is number && data.voicePitch >= 0.5 && data.voicePitch <= 2.0 &&
+             data.personaPrompt is string && data.personaPrompt.size() <= 1000 &&
+             data.preferredModel in ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAssistantSession(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.mode in ['voice', 'chat'] &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 10000 &&
+             data.lastMessagePreview is string && data.lastMessagePreview.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAssistantMessage(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128 &&
+             data.sender in ['user', 'aaiyra'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 8000 &&
+             (!('modelUsed' in data) || (data.modelUsed is string && data.modelUsed.size() <= 64)) &&
+             data.latencyMs is int && data.latencyMs >= 0 && data.latencyMs <= 120000 &&
+             data.voiceInput is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+             data.detail is string && data.detail.size() <= 500 &&
+             data.status in ['success', 'warning', 'error'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidOwnerConfig(data) {
+      return data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160 &&
+             data.maintenanceMode is bool &&
+             data.wakeWordGlobalEnabled is bool &&
+             data.defaultPrimaryModel in ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] &&
+             data.defaultFallbackModel in ['gemini-3.5-flash-lite'] &&
+             data.maxDailyRequestsPerUser is int && data.maxDailyRequestsPerUser >= 1 && data.maxDailyRequestsPerUser <= 10000 &&
+             data.systemNotice is string && data.systemNotice.size() <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- COLLECTIONS ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /owner_configs/{configId} {
+      allow get: if isAdmin() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(configId) &&
+                       incoming().keys().hasAll(['ownerEmail', 'maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'maxDailyRequestsPerUser', 'systemNotice', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerEmail', 'maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'maxDailyRequestsPerUser', 'systemNotice', 'createdAt', 'updatedAt']) &&
+                       isValidOwnerConfig(incoming());
+      allow update: if isAdmin() &&
+                       isValidId(configId) &&
+                       isValidOwnerConfig(incoming()) &&
+                       incoming().ownerEmail == existing().ownerEmail &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'maxDailyRequestsPerUser', 'systemNotice', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'role', 'createdAt', 'updatedAt']) &&
+                       (incoming().role == 'member' || (incoming().role == 'owner' && isAdmin())) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       (
+                         (isOwner(userId) &&
+                          incoming().userId == existing().userId &&
+                          incoming().createdAt == existing().createdAt &&
+                          incoming().role == existing().role &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt'])) ||
+                         (isAdmin() &&
+                          incoming().userId == existing().userId &&
+                          incoming().createdAt == existing().createdAt &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'role', 'updatedAt']))
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /voice_settings/{settingId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(settingId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(settingId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'personaPrompt', 'preferredModel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'personaPrompt', 'preferredModel', 'createdAt', 'updatedAt']) &&
+                         isValidVoiceSettings(incoming());
+
+        allow update: if (isOwner(userId) || isAdmin()) &&
+                         isValidId(userId) && isValidId(settingId) &&
+                         isValidVoiceSettings(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'personaPrompt', 'preferredModel', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(settingId);
+      }
+
+      match /sessions/{sessionId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(sessionId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'title', 'mode', 'messageCount', 'lastMessagePreview', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'mode', 'messageCount', 'lastMessagePreview', 'createdAt', 'updatedAt']) &&
+                         isValidAssistantSession(incoming());
+
+        allow update: if (isOwner(userId) || isAdmin()) &&
+                         isValidId(userId) && isValidId(sessionId) &&
+                         isValidAssistantSession(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'messageCount', 'lastMessagePreview', 'updatedAt']);
+
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(sessionId);
+
+        match /messages/{messageId} {
+          allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(sessionId) && isValidId(messageId);
+          allow list: if isOwner(userId) || isAdmin();
+
+          allow create: if isOwner(userId) &&
+                           isValidId(userId) && isValidId(sessionId) && isValidId(messageId) &&
+                           incoming().userId == request.auth.uid &&
+                           incoming().sessionId == sessionId &&
+                           incoming().keys().hasAll(['userId', 'sessionId', 'sender', 'text', 'latencyMs', 'voiceInput', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'sessionId', 'sender', 'text', 'modelUsed', 'latencyMs', 'voiceInput', 'createdAt']) &&
+                           isValidAssistantMessage(incoming()) &&
+                           exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId));
+
+          allow update: if false;
+          allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(sessionId) && isValidId(messageId);
+        }
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(logId);
+        allow list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) && isValidId(logId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'action', 'detail', 'status', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'action', 'detail', 'status', 'createdAt']) &&
+                         isValidAuditLog(incoming());
+
+        allow update: if false;
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(logId);
+      }
+    }
+  }
+}

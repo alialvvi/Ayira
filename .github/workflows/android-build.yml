@@ -1,0 +1,158 @@
+name: Aaiyra Android Build & Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional version tag for GitHub Release (e.g., v1.0.0)"
+        required: false
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Aaiyra Assistant APK & Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore Firebase & Build Configuration
+        env:
+          FIREBASE_CONFIGURATION: ${{ secrets.FIREBASE_CONFIGURATION }}
+          GEMINI_BACKEND_SECRET: ${{ secrets.GEMINI_BACKEND_SECRET }}
+        run: |
+          if [ -n "$FIREBASE_CONFIGURATION" ]; then
+            printf '%s' "$FIREBASE_CONFIGURATION" > app/google-services.json
+            echo "Restored app/google-services.json from FIREBASE_CONFIGURATION secret."
+          elif [ ! -f app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing and FIREBASE_CONFIGURATION secret is not set."
+            exit 1
+          fi
+
+          if [ -n "$GEMINI_BACKEND_SECRET" ]; then
+            printf '%s\n' "$GEMINI_BACKEND_SECRET" > .env
+            echo "Restored .env from GEMINI_BACKEND_SECRET."
+          elif [ ! -f .env ]; then
+            cp .env.example .env
+          fi
+
+      - name: Restore Release Keystore (if configured)
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+            echo "has_release_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing keystore restored."
+          else
+            echo "has_release_signing=false" >> "$GITHUB_OUTPUT"
+            echo "Production signing secrets not configured; skipping signed release APK."
+          fi
+
+      - name: Run Gradle Validation & Unit Tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Build Debug TEST APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Build Signed Release APK (when credentials available)
+        if: steps.signing.outputs.has_release_signing == 'true'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Package & Verify Artifacts in APK_DOWNLOAD
+        run: |
+          mkdir -p APK_DOWNLOAD
+
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$DEBUG_APK" ]; then
+            echo "::error::Debug APK missing or empty at $DEBUG_APK"
+            exit 1
+          fi
+          cp "$DEBUG_APK" APK_DOWNLOAD/AAIYRA_ASSISTANT_TEST.apk
+
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ "${{ steps.signing.outputs.has_release_signing }}" = "true" ]; then
+            if [ ! -s "$RELEASE_APK" ]; then
+              echo "::error::Signed release APK missing or empty at $RELEASE_APK"
+              exit 1
+            fi
+            cp "$RELEASE_APK" APK_DOWNLOAD/AAIYRA_ASSISTANT_RELEASE.apk
+          fi
+
+          zip -r APK_DOWNLOAD/AAIYRA_ASSISTANT_SOURCE.zip . \
+            -x ".git/*" \
+            -x "APK_DOWNLOAD/*" \
+            -x "*.jks" \
+            -x "*.keystore" \
+            -x ".env" \
+            -x "*/build/*" \
+            -x ".gradle/*" \
+            -x "*-debug.log"
+
+          test -s APK_DOWNLOAD/AAIYRA_ASSISTANT_TEST.apk
+          test -s APK_DOWNLOAD/AAIYRA_ASSISTANT_SOURCE.zip
+          ls -lh APK_DOWNLOAD/
+
+      - name: Cleanup Sensitive Files
+        if: always()
+        run: |
+          rm -f my-upload-key.jks .env
+
+      - name: Upload APK & Source Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: aaiyra-assistant-artifacts
+          path: APK_DOWNLOAD/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (Signed Production Build Only)
+        if: steps.signing.outputs.has_release_signing == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag || 'v1.0.0' }}
+          name: Aaiyra Assistant ${{ inputs.release_tag || 'v1.0.0' }}
+          generate_release_notes: true
+          body: |
+            ## Aaiyra AI Assistant
+            - Real-time Gemini voice streaming (`gemini-4-hydrogen` + `gemini-3.5-flash-lite` failover)
+            - Hands-free wake-word foreground listener service ("Hey Aaiyra")
+            - Google Sign-In via Jetpack Credential Manager + Zero-Trust Firestore sync
+            - Super Owner Dashboard governance & audit trail
+
+            ### Installation
+            1. Download `AAIYRA_ASSISTANT_RELEASE.apk` (or `AAIYRA_ASSISTANT_TEST.apk` from workflow artifacts for debug testing).
+            2. On Android, enable **Install unknown apps** for your browser/file manager if prompted.
+            3. Open the APK and tap **Install**.
+          files: |
+            APK_DOWNLOAD/AAIYRA_ASSISTANT_RELEASE.apk
+            APK_DOWNLOAD/AAIYRA_ASSISTANT_SOURCE.zip

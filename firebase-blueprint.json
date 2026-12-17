@@ -1,0 +1,124 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and role assignment for Aaiyra Assistant.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "User Google email address." },
+        "photoUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "role": { "type": "string", "enum": ["owner", "member"], "description": "Access role for Owner Dashboard." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "VoiceSettings": {
+      "title": "VoiceSettings",
+      "description": "Per-user voice, wake-word, and Gemini persona preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner user UID." },
+        "wakeWordEnabled": { "type": "boolean", "description": "Whether background wake-word listening is enabled." },
+        "wakePhrase": { "type": "string", "description": "Wake phrase such as Hey Aaiyra." },
+        "autoListenLoop": { "type": "boolean", "description": "Whether live voice loop resumes listening after speaking." },
+        "voiceSpeed": { "type": "number", "description": "TTS speech rate multiplier (0.5 to 2.0)." },
+        "voicePitch": { "type": "number", "description": "TTS pitch multiplier (0.5 to 2.0)." },
+        "personaPrompt": { "type": "string", "description": "Custom assistant persona instructions." },
+        "preferredModel": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.5-flash-lite"], "description": "Preferred Gemini model." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "wakeWordEnabled", "wakePhrase", "autoListenLoop", "voiceSpeed", "voicePitch", "personaPrompt", "preferredModel", "createdAt", "updatedAt"]
+    },
+    "AssistantSession": {
+      "title": "AssistantSession",
+      "description": "Conversation session metadata for voice or chat mode.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner user UID." },
+        "title": { "type": "string", "description": "Short session title." },
+        "mode": { "type": "string", "enum": ["voice", "chat"], "description": "Session interaction mode." },
+        "messageCount": { "type": "integer", "description": "Number of messages in the session." },
+        "lastMessagePreview": { "type": "string", "description": "Preview of the latest turn." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "title", "mode", "messageCount", "lastMessagePreview", "createdAt", "updatedAt"]
+    },
+    "AssistantMessage": {
+      "title": "AssistantMessage",
+      "description": "Single conversation turn between user and Aaiyra.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner user UID." },
+        "sessionId": { "type": "string", "description": "Parent session document ID." },
+        "sender": { "type": "string", "enum": ["user", "aaiyra"], "description": "Message author." },
+        "text": { "type": "string", "description": "Message text content." },
+        "modelUsed": { "type": "string", "description": "Gemini model identifier used for generation." },
+        "latencyMs": { "type": "integer", "description": "Response latency in milliseconds." },
+        "voiceInput": { "type": "boolean", "description": "True if captured via voice." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["userId", "sessionId", "sender", "text", "latencyMs", "voiceInput", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Voice, AI inference, and Owner Dashboard telemetry log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner user UID." },
+        "action": { "type": "string", "description": "Event action label." },
+        "detail": { "type": "string", "description": "Event details." },
+        "status": { "type": "string", "enum": ["success", "warning", "error"], "description": "Outcome severity." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
+      },
+      "required": ["userId", "action", "detail", "status", "createdAt"]
+    },
+    "OwnerConfig": {
+      "title": "OwnerConfig",
+      "description": "Super Owner global governance and model routing policy.",
+      "type": "object",
+      "properties": {
+        "ownerEmail": { "type": "string", "description": "Super Owner verified email." },
+        "maintenanceMode": { "type": "boolean", "description": "Global maintenance toggle." },
+        "wakeWordGlobalEnabled": { "type": "boolean", "description": "Global wake-word service policy." },
+        "defaultPrimaryModel": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"], "description": "Default primary Gemini model." },
+        "defaultFallbackModel": { "type": "string", "enum": ["gemini-3.5-flash-lite"], "description": "Default fallback Gemini model." },
+        "maxDailyRequestsPerUser": { "type": "integer", "description": "Daily request quota limit." },
+        "systemNotice": { "type": "string", "description": "Owner operational note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["ownerEmail", "maintenanceMode", "wakeWordGlobalEnabled", "defaultPrimaryModel", "defaultFallbackModel", "maxDailyRequestsPerUser", "systemNotice", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile documents."
+    },
+    "/users/{userId}/voice_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/VoiceSettings" },
+      "description": "User voice and wake-word settings."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AssistantSession" },
+      "description": "User conversation sessions."
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AssistantMessage" },
+      "description": "Messages inside an assistant session."
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "User telemetry and audit trail."
+    },
+    "/owner_configs/{configId}": {
+      "schema": { "$ref": "#/entities/OwnerConfig" },
+      "description": "Super Owner global control plane configuration."
+    }
+  }
+}
