@@ -59,11 +59,29 @@ jobs:
             exit 1
           fi
 
+          python3 -c 'import json, sys; d=json.load(open("app/google-services.json", encoding="utf-8")); assert isinstance(d, dict) and d.get("project_info", {}).get("project_id") and isinstance(d.get("client"), list) and len(d["client"]) > 0' || { echo "::error::app/google-services.json is empty or malformed. Store the valid google-services.json JSON in the FIREBASE_CONFIGURATION GitHub Secret or commit the valid file."; exit 1; }
+          echo "Verified valid app/google-services.json structure."
+
           if [ -n "$GEMINI_BACKEND_SECRET" ]; then
             printf '%s\n' "$GEMINI_BACKEND_SECRET" > .env
             echo "Restored .env from GEMINI_BACKEND_SECRET."
           elif [ ! -f .env ]; then
             cp .env.example .env
+          fi
+
+      - name: Prepare CI Debug Keystore (if missing)
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated ephemeral CI debug.keystore for debugConfig."
           fi
 
       - name: Restore Release Keystore (if configured)
@@ -140,7 +158,7 @@ jobs:
       - name: Cleanup Sensitive Files
         if: always()
         run: |
-          rm -f my-upload-key.jks .env
+          rm -f my-upload-key.jks .env debug.keystore
 
       - name: Upload APK & Source Artifacts
         if: success()
