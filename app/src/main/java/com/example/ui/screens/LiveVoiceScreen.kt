@@ -8,7 +8,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,15 +30,19 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -64,10 +67,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.model.AssistantMessage
+import com.example.model.PendingNativeAction
 import com.example.model.UiState
 import com.example.model.VoiceOrbPhase
 import com.example.model.VoiceSettings
 import com.example.ui.components.NeuralOrb
+import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.EmeraldLive
@@ -86,10 +91,14 @@ fun LiveVoiceScreen(
     messagesState: UiState<List<AssistantMessage>>,
     voiceSettingsState: UiState<VoiceSettings>,
     wakeServiceActive: Boolean,
+    isOnline: Boolean,
+    pendingAction: PendingNativeAction?,
     statusBanner: String?,
     onStartVoiceTurn: () -> Unit,
     onStopVoiceActivity: () -> Unit,
     onSendTextPrompt: (String) -> Unit,
+    onConfirmNativeAction: () -> Unit,
+    onDismissNativeAction: () -> Unit,
     onNewSession: () -> Unit,
     onDismissBanner: () -> Unit,
     modifier: Modifier = Modifier,
@@ -179,7 +188,7 @@ fun LiveVoiceScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = settings?.preferredModel ?: "gemini-4-hydrogen",
+                        text = "${settings?.preferredModel ?: "gemini-4-hydrogen"} · ${settings?.languageMode?.uppercase() ?: "AUTO"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = CyanPulse,
                     )
@@ -230,6 +239,80 @@ fun LiveVoiceScreen(
                 }
             }
 
+            AnimatedVisibility(visible = !isOnline) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AmberWarm.copy(alpha = 0.14f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .border(1.dp, AmberWarm.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = AmberWarm,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Offline — waiting for network reconnection",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AmberWarm,
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = pendingAction != null) {
+                pendingAction?.let { action ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = ObsidianSurfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                            .border(1.dp, CyanPulse.copy(alpha = 0.65f), RoundedCornerShape(16.dp)),
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = action.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = CyanPulse,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = action.summary,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = onConfirmNativeAction,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = CyanPulse,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                    modifier = Modifier.testTag("confirm_native_action_button"),
+                                ) {
+                                    Text("Confirm & Open")
+                                }
+                                OutlinedButton(
+                                    onClick = onDismissNativeAction,
+                                    modifier = Modifier.testTag("cancel_native_action_button"),
+                                ) {
+                                    Text("Cancel")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             AnimatedVisibility(visible = !statusBanner.isNullOrBlank() || micPermissionMissing) {
                 val bannerText = if (micPermissionMissing) {
                     stringResource(R.string.mic_permission_rationale)
@@ -238,11 +321,11 @@ fun LiveVoiceScreen(
                 }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = CoralAlert.copy(alpha = 0.14f),
+                    color = ObsidianSurfaceElevated,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
-                        .border(1.dp, CoralAlert.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                        .border(1.dp, CyanPulse.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -271,7 +354,7 @@ fun LiveVoiceScreen(
                 }
             }
 
-            // Center stage: Scrollable transcript + NeuralOrb
+            // Center stage
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -290,7 +373,6 @@ fun LiveVoiceScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Live transcript / streaming reply box
                 AnimatedVisibility(visible = partialTranscript.isNotBlank() || streamingReply.isNotBlank()) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -334,7 +416,6 @@ fun LiveVoiceScreen(
                     }
                 }
 
-                // Recent conversation cards
                 if (latestTurns.isNotEmpty()) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -401,7 +482,7 @@ fun LiveVoiceScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Tap the orb to speak, enable \"Hey Aaiyra\" wake-word in Settings, or type a prompt below.",
+                                text = "Tap the orb to speak in English, Urdu, or Roman Urdu, or try \"Open YouTube\" or \"WhatsApp hello\".",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -412,7 +493,6 @@ fun LiveVoiceScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            // Quick prompts strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -422,9 +502,9 @@ fun LiveVoiceScreen(
             ) {
                 val quickPrompts = listOf(
                     "Brief me on priorities",
-                    "Draft a quick reply",
-                    "Explain Gemini Live",
-                    "Focus timer plan",
+                    "Urdu mein baat karein",
+                    "Open YouTube",
+                    "Open Settings",
                 )
                 quickPrompts.forEach { suggestion ->
                     AssistChip(
@@ -444,7 +524,6 @@ fun LiveVoiceScreen(
                 }
             }
 
-            // Bottom prompt composer
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -455,7 +534,7 @@ fun LiveVoiceScreen(
                 OutlinedTextField(
                     value = textDraft,
                     onValueChange = { textDraft = it },
-                    placeholder = { Text("Ask Aaiyra anything...") },
+                    placeholder = { Text("Ask Aaiyra or give a command...") },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(

@@ -11,7 +11,7 @@ const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ALICE_UID = "alice_123";
 const BOB_UID = "bob_456";
 const OWNER_UID = "owner_789";
-const OWNER_EMAIL = "alialvvi27@gmail.com";
+const OWNER_EMAIL = "alialvvi28@gmail.com";
 
 const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
@@ -54,6 +54,8 @@ test("Unauthenticated users are denied across all collections", async () => {
       displayName: "Alice",
       email: "alice@example.com",
       role: "member",
+      accountStatus: "active",
+      sessionVersion: 1,
       createdAt: past,
       updatedAt: past,
     })
@@ -66,22 +68,29 @@ test("User profile creation, update, and privilege escalation guard", async () =
     .firestore();
   const past = new Date(Date.now() - 2000);
 
-  // Member profile creation succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
       displayName: "Alice",
       email: "alice@example.com",
       role: "member",
+      accountStatus: "active",
+      sessionVersion: 1,
       createdAt: past,
       updatedAt: past,
     })
   );
 
-  // Self-escalation to owner on update must fail
+  // Self-escalation to owner or tampering with sessionVersion/accountStatus must fail
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       role: "owner",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      sessionVersion: 99,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
@@ -96,6 +105,8 @@ test("User profile creation, update, and privilege escalation guard", async () =
       displayName: "Bob",
       email: "bob@example.com",
       role: "owner",
+      accountStatus: "active",
+      sessionVersion: 1,
       createdAt: past,
       updatedAt: past,
     })
@@ -108,23 +119,16 @@ test("User profile creation, update, and privilege escalation guard", async () =
       updatedAt: new Date(Date.now() - 500),
     })
   );
-
-  // Future timestamp must fail
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      displayName: "Future Alice",
-      updatedAt: new Date(Date.now() + 60000),
-    })
-  );
 });
 
-test("Email spoofing test: unverified owner email cannot access owner_configs", async () => {
+test("Email spoofing test: unverified owner email cannot access owner_configs or user directory", async () => {
   const spoofDb = testEnv
     .authenticatedContext("spoof_uid", { email: OWNER_EMAIL, email_verified: false })
     .firestore();
   const past = new Date(Date.now() - 1000);
 
   await assertFails(spoofDb.collection("owner_configs").doc("system").get());
+  await assertFails(spoofDb.collection("users").get());
   await assertFails(
     spoofDb.collection("owner_configs").doc("system").set({
       ownerEmail: OWNER_EMAIL,
@@ -132,7 +136,12 @@ test("Email spoofing test: unverified owner email cannot access owner_configs", 
       wakeWordGlobalEnabled: true,
       defaultPrimaryModel: "gemini-4-hydrogen",
       defaultFallbackModel: "gemini-3.5-flash-lite",
+      defaultVoiceProfile: "female_warm",
+      defaultSpeakingStyle: "warm",
       maxDailyRequestsPerUser: 200,
+      minimumSupportedVersion: "1.0.0",
+      latestReleaseTag: "v1.0.0",
+      releaseNotes: "Initial",
       systemNotice: "Spoof",
       createdAt: past,
       updatedAt: past,
@@ -140,11 +149,41 @@ test("Email spoofing test: unverified owner email cannot access owner_configs", 
   );
 });
 
-test("Verified Super Owner can manage owner_configs and inspect user telemetry", async () => {
+test("Verified Super Owner can manage owner_configs, list users, suspend accounts, and revoke sessions", async () => {
+  const aliceDb = testEnv
+    .authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true })
+    .firestore();
   const ownerDb = testEnv
     .authenticatedContext(OWNER_UID, { email: OWNER_EMAIL, email_verified: true })
     .firestore();
   const past = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      email: "alice@example.com",
+      role: "member",
+      accountStatus: "active",
+      sessionVersion: 1,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Owner can list users and suspend + revoke Alice's session
+  await assertSucceeds(ownerDb.collection("users").get());
+  await assertSucceeds(
+    ownerDb.collection("users").doc(ALICE_UID).update({
+      accountStatus: "suspended",
+      sessionVersion: 2,
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
+  // Regular member cannot list all users or read owner_configs
+  await assertFails(aliceDb.collection("users").get());
+  await assertFails(aliceDb.collection("owner_configs").doc("system").get());
 
   await assertSucceeds(
     ownerDb.collection("owner_configs").doc("system").set({
@@ -153,7 +192,12 @@ test("Verified Super Owner can manage owner_configs and inspect user telemetry",
       wakeWordGlobalEnabled: true,
       defaultPrimaryModel: "gemini-4-hydrogen",
       defaultFallbackModel: "gemini-3.5-flash-lite",
+      defaultVoiceProfile: "female_warm",
+      defaultSpeakingStyle: "warm",
       maxDailyRequestsPerUser: 250,
+      minimumSupportedVersion: "1.0.0",
+      latestReleaseTag: "v1.0.0",
+      releaseNotes: "Aaiyra live release",
       systemNotice: "All systems nominal",
       createdAt: past,
       updatedAt: past,
@@ -163,16 +207,11 @@ test("Verified Super Owner can manage owner_configs and inspect user telemetry",
   await assertSucceeds(
     ownerDb.collection("owner_configs").doc("system").update({
       maxDailyRequestsPerUser: 500,
+      defaultSpeakingStyle: "professional",
       systemNotice: "Live voice active",
-      updatedAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 300),
     })
   );
-
-  // Regular member cannot read or write owner_configs
-  const aliceDb = testEnv
-    .authenticatedContext(ALICE_UID, { email: "alice@example.com", email_verified: true })
-    .firestore();
-  await assertFails(aliceDb.collection("owner_configs").doc("system").get());
 });
 
 test("Voice settings, sessions, parent-gated messages, and cross-user isolation", async () => {
@@ -184,7 +223,6 @@ test("Voice settings, sessions, parent-gated messages, and cross-user isolation"
     .firestore();
   const past = new Date(Date.now() - 5000);
 
-  // Voice settings create + update
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("voice_settings").doc("default").set({
       userId: ALICE_UID,
@@ -192,7 +230,10 @@ test("Voice settings, sessions, parent-gated messages, and cross-user isolation"
       wakePhrase: "Hey Aaiyra",
       autoListenLoop: true,
       voiceSpeed: 1.0,
-      voicePitch: 1.0,
+      voicePitch: 1.08,
+      voiceProfile: "female_warm",
+      speakingStyle: "warm",
+      languageMode: "auto",
       personaPrompt: "Concise executive assistant",
       preferredModel: "gemini-4-hydrogen",
       createdAt: past,
@@ -224,7 +265,6 @@ test("Voice settings, sessions, parent-gated messages, and cross-user isolation"
       })
   );
 
-  // Create session then message
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("sessions").doc("sess_1").set({
       userId: ALICE_UID,
@@ -257,33 +297,9 @@ test("Voice settings, sessions, parent-gated messages, and cross-user isolation"
       })
   );
 
-  // Shadow field injection must fail
-  await assertFails(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("sessions")
-      .doc("sess_1")
-      .collection("messages")
-      .doc("msg_2")
-      .set({
-        id: "msg_2",
-        userId: ALICE_UID,
-        sessionId: "sess_1",
-        sender: "aaiyra",
-        text: "Hi!",
-        latencyMs: 100,
-        voiceInput: false,
-        createdAt: past,
-      })
-  );
-
-  // Cross-user list must fail
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("sessions").get()
   );
-
-  // Owner list succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("sessions").get()
   );

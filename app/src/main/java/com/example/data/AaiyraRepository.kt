@@ -22,13 +22,14 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.tasks.await
 
-const val OWNER_BOOTSTRAP_EMAIL = "alialvvi27@gmail.com"
+const val OWNER_BOOTSTRAP_EMAIL = "alialvvi28@gmail.com"
+val OWNER_BOOTSTRAP_EMAILS = setOf("alialvvi27@gmail.com", "alialvvi28@gmail.com")
 
 class AaiyraRepository(
     private val db: FirebaseFirestore,
@@ -42,12 +43,11 @@ class AaiyraRepository(
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+            ?: throw IllegalStateException("User must be signed in before accessing Firestore.")
 
     fun isBootstrapOwner(user: FirebaseUser? = auth.currentUser): Boolean {
-        return user != null &&
-            user.isEmailVerified &&
-            user.email.equals(OWNER_BOOTSTRAP_EMAIL, ignoreCase = true)
+        val email = user?.email?.lowercase() ?: return false
+        return user.isEmailVerified && email in OWNER_BOOTSTRAP_EMAILS
     }
 
     suspend fun ensureUserProfileAndDefaults(user: FirebaseUser): Result<UserProfile> {
@@ -67,6 +67,8 @@ class AaiyraRepository(
                     "displayName" to displayName,
                     "email" to email,
                     "role" to expectedRole,
+                    "accountStatus" to "active",
+                    "sessionVersion" to 1L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp(),
                 )
@@ -95,8 +97,11 @@ class AaiyraRepository(
                         "wakePhrase" to "Hey Aaiyra",
                         "autoListenLoop" to true,
                         "voiceSpeed" to 1.0,
-                        "voicePitch" to 1.0,
-                        "personaPrompt" to "Be warm, sharp, and concise for natural voice conversation.",
+                        "voicePitch" to 1.08,
+                        "voiceProfile" to "female_warm",
+                        "speakingStyle" to "warm",
+                        "languageMode" to "auto",
+                        "personaPrompt" to "Be warm, expressive, and concise for natural voice conversation.",
                         "preferredModel" to MODEL_PRIMARY,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp(),
@@ -113,6 +118,8 @@ class AaiyraRepository(
                     email = email,
                     photoUrl = photoUrl,
                     role = expectedRole,
+                    accountStatus = "active",
+                    sessionVersion = 1L,
                 )
             Result.success(profile)
         } catch (e: CancellationException) {
@@ -135,6 +142,64 @@ class AaiyraRepository(
                     rethrowOrLogFirestore(error, OperationType.GET, path, userId)
                 }
         )
+    }
+
+    fun observeAllUsers(): Flow<List<UserProfile>> = flow {
+        val path = "users"
+        val uid = requireUserId()
+        emitAll(
+            db.collection("users")
+                .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(100)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    rethrowOrLogFirestore(error, OperationType.LIST, path, uid)
+                }
+        )
+    }
+
+    suspend fun updateUserAccountStatus(targetUserId: String, newStatus: String): Result<Unit> {
+        val path = "users/$targetUserId"
+        return try {
+            requireUserId()
+            val safeStatus = if (newStatus == "suspended") "suspended" else "active"
+            db.collection("users").document(targetUserId)
+                .update(
+                    mapOf(
+                        "accountStatus" to safeStatus,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun revokeUserSession(targetUserId: String): Result<Unit> {
+        val path = "users/$targetUserId"
+        return try {
+            requireUserId()
+            db.collection("users").document(targetUserId)
+                .update(
+                    mapOf(
+                        "sessionVersion" to FieldValue.increment(1L),
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
     }
 
     fun observeVoiceSettings(userId: String): Flow<VoiceSettings> = flow {
@@ -162,6 +227,18 @@ class AaiyraRepository(
             require(wakePhrase.length >= 2) { "Wake phrase must be at least 2 characters." }
             val speed = settings.voiceSpeed.coerceIn(0.5, 2.0)
             val pitch = settings.voicePitch.coerceIn(0.5, 2.0)
+            val voiceProfile = when (settings.voiceProfile) {
+                "female_crisp", "female_calm" -> settings.voiceProfile
+                else -> "female_warm"
+            }
+            val speakingStyle = when (settings.speakingStyle) {
+                "professional", "energetic", "calm" -> settings.speakingStyle
+                else -> "warm"
+            }
+            val languageMode = when (settings.languageMode) {
+                "english", "urdu", "roman_urdu" -> settings.languageMode
+                else -> "auto"
+            }
             val persona = settings.personaPrompt.take(1000)
             val model = if (settings.preferredModel == MODEL_FALLBACK) MODEL_FALLBACK else MODEL_PRIMARY
 
@@ -174,6 +251,9 @@ class AaiyraRepository(
                         "autoListenLoop" to settings.autoListenLoop,
                         "voiceSpeed" to speed,
                         "voicePitch" to pitch,
+                        "voiceProfile" to voiceProfile,
+                        "speakingStyle" to speakingStyle,
+                        "languageMode" to languageMode,
                         "personaPrompt" to persona,
                         "preferredModel" to model,
                         "updatedAt" to FieldValue.serverTimestamp(),
@@ -332,7 +412,7 @@ class AaiyraRepository(
             db.collection("users").document(userId)
                 .collection("audit_logs")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
-                .limit(40)
+                .limit(50)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(AuditLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -354,7 +434,7 @@ class AaiyraRepository(
             val uid = requireUserId()
             check(uid == userId) { "Signed-in user mismatch." }
             val safeStatus = when (status) {
-                "warning", "error" -> status
+                "warning", "error", "security" -> status
                 else -> "success"
             }
             db.collection("users").document(userId)
@@ -402,17 +482,33 @@ class AaiyraRepository(
                 "gemini-3.8-flash", MODEL_FALLBACK -> config.defaultPrimaryModel
                 else -> MODEL_PRIMARY
             }
+            val voiceProfile = when (config.defaultVoiceProfile) {
+                "female_crisp", "female_calm" -> config.defaultVoiceProfile
+                else -> "female_warm"
+            }
+            val speakingStyle = when (config.defaultSpeakingStyle) {
+                "professional", "energetic", "calm" -> config.defaultSpeakingStyle
+                else -> "warm"
+            }
             val quota = config.maxDailyRequestsPerUser.coerceIn(1L, 10_000L)
+            val minVersion = config.minimumSupportedVersion.trim().ifBlank { "1.0.0" }.take(24)
+            val releaseTag = config.latestReleaseTag.trim().ifBlank { "v1.0.0" }.take(32)
+            val releaseNotes = config.releaseNotes.take(1000)
             val notice = config.systemNotice.take(500)
             if (!existing.exists()) {
                 docRef.set(
                     mapOf(
-                        "ownerEmail" to OWNER_BOOTSTRAP_EMAIL,
+                        "ownerEmail" to (auth.currentUser?.email ?: OWNER_BOOTSTRAP_EMAIL),
                         "maintenanceMode" to config.maintenanceMode,
                         "wakeWordGlobalEnabled" to config.wakeWordGlobalEnabled,
                         "defaultPrimaryModel" to primary,
                         "defaultFallbackModel" to MODEL_FALLBACK,
+                        "defaultVoiceProfile" to voiceProfile,
+                        "defaultSpeakingStyle" to speakingStyle,
                         "maxDailyRequestsPerUser" to quota,
+                        "minimumSupportedVersion" to minVersion,
+                        "latestReleaseTag" to releaseTag,
+                        "releaseNotes" to releaseNotes,
                         "systemNotice" to notice,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp(),
@@ -425,7 +521,12 @@ class AaiyraRepository(
                         "wakeWordGlobalEnabled" to config.wakeWordGlobalEnabled,
                         "defaultPrimaryModel" to primary,
                         "defaultFallbackModel" to MODEL_FALLBACK,
+                        "defaultVoiceProfile" to voiceProfile,
+                        "defaultSpeakingStyle" to speakingStyle,
                         "maxDailyRequestsPerUser" to quota,
+                        "minimumSupportedVersion" to minVersion,
+                        "latestReleaseTag" to releaseTag,
+                        "releaseNotes" to releaseNotes,
                         "systemNotice" to notice,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )

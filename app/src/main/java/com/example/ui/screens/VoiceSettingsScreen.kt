@@ -1,12 +1,16 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,12 +64,14 @@ import com.example.data.MODEL_PRIMARY
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.VoiceSettings
+import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianVoid
+import com.example.voice.FloatingCompanionService
 import com.example.voice.WakeWordService
 import java.util.Locale
 
@@ -88,9 +94,26 @@ fun VoiceSettingsScreen(
     var autoListenLoop by remember(settings) { mutableStateOf(settings.autoListenLoop) }
     var voiceSpeed by remember(settings) { mutableFloatStateOf(settings.voiceSpeed.toFloat()) }
     var voicePitch by remember(settings) { mutableFloatStateOf(settings.voicePitch.toFloat()) }
+    var voiceProfile by remember(settings) { mutableStateOf(settings.voiceProfile) }
+    var speakingStyle by remember(settings) { mutableStateOf(settings.speakingStyle) }
+    var languageMode by remember(settings) { mutableStateOf(settings.languageMode) }
     var personaPrompt by remember(settings) { mutableStateOf(settings.personaPrompt) }
     var preferredModel by remember(settings) { mutableStateOf(settings.preferredModel) }
+    var floatingCompanionActive by remember { mutableStateOf(false) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
+
+    var hasMicPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var hasNotifPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val hasOverlayPermission = Settings.canDrawOverlays(context)
 
     LaunchedEffect(settings) {
         wakeWordEnabled = settings.wakeWordEnabled
@@ -98,8 +121,21 @@ fun VoiceSettingsScreen(
         autoListenLoop = settings.autoListenLoop
         voiceSpeed = settings.voiceSpeed.toFloat()
         voicePitch = settings.voicePitch.toFloat()
+        voiceProfile = settings.voiceProfile
+        speakingStyle = settings.speakingStyle
+        languageMode = settings.languageMode
         personaPrompt = settings.personaPrompt
         preferredModel = settings.preferredModel
+    }
+
+    val permissionCenterLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        hasMicPermission = grants[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        hasNotifPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            grants[Manifest.permission.POST_NOTIFICATIONS] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
 
     val wakePermissionLauncher = rememberLauncherForActivityResult(
@@ -107,6 +143,7 @@ fun VoiceSettingsScreen(
     ) { grants ->
         val micGranted = grants[Manifest.permission.RECORD_AUDIO] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        hasMicPermission = micGranted
         if (micGranted) {
             permissionMessage = null
             wakeWordEnabled = true
@@ -160,7 +197,7 @@ fun VoiceSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = "VOICE & WAKE ENGINE",
+                text = "VOICE, LANGUAGE & PERMISSIONS",
                 style = MaterialTheme.typography.headlineMedium,
             )
 
@@ -176,9 +213,10 @@ fun VoiceSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!profile?.photoUrl.isNullOrBlank()) {
+                    val photo = profile?.photoUrl
+                    if (!photo.isNullOrBlank()) {
                         AsyncImage(
-                            model = profile?.photoUrl,
+                            model = photo,
                             contentDescription = "User avatar",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -210,6 +248,80 @@ fun VoiceSettingsScreen(
                             text = profile?.email ?: "",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            // Permissions Center & Floating Companion
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "PERMISSIONS CENTER",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CyanPulse,
+                    )
+
+                    PermissionRow(
+                        label = "Microphone (Live Voice & Wake-Word)",
+                        granted = hasMicPermission,
+                        onGrant = { permissionCenterLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) },
+                    )
+                    PermissionRow(
+                        label = "Notifications (Foreground Companion)",
+                        granted = hasNotifPermission,
+                        onGrant = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                permissionCenterLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                            }
+                        },
+                    )
+                    PermissionRow(
+                        label = "Display Over Apps (Floating Companion)",
+                        granted = hasOverlayPermission,
+                        onGrant = {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            context.startActivity(intent)
+                        },
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Floating Companion Orb", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (hasOverlayPermission) "Show draggable Aaiyra companion over apps" else "Grant overlay permission above to enable",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = floatingCompanionActive,
+                            enabled = hasOverlayPermission,
+                            onCheckedChange = { enable ->
+                                if (enable) {
+                                    floatingCompanionActive = FloatingCompanionService.startIfPermitted(context)
+                                } else {
+                                    FloatingCompanionService.stop(context)
+                                    floatingCompanionActive = false
+                                }
+                            },
+                            modifier = Modifier.testTag("floating_companion_switch"),
                         )
                     }
                 }
@@ -303,7 +415,7 @@ fun VoiceSettingsScreen(
                 }
             }
 
-            // Voice synthesis & AI model tuning
+            // Expressive Female Voice, Language & Model Routing
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = ObsidianSurface,
@@ -316,10 +428,61 @@ fun VoiceSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
-                        text = "SYNTHESIS & MODEL ROUTING",
+                        text = "EXPRESSIVE FEMALE VOICE & LANGUAGE",
                         style = MaterialTheme.typography.labelMedium,
                         color = CyanPulse,
                     )
+
+                    Text("Language Mode (English / Urdu / Roman Urdu)", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            "auto" to "Auto",
+                            "english" to "English",
+                            "urdu" to "Urdu",
+                            "roman_urdu" to "Roman Urdu",
+                        ).forEach { (id, label) ->
+                            FilterChip(
+                                selected = languageMode == id,
+                                onClick = { languageMode = id },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+
+                    Text("Female Voice Personality", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            "female_warm" to "Warm Female",
+                            "female_crisp" to "Crisp Female",
+                            "female_calm" to "Calm Female",
+                        ).forEach { (id, label) ->
+                            FilterChip(
+                                selected = voiceProfile == id,
+                                onClick = { voiceProfile = id },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
+
+                    Text("Emotion & Speaking Style", style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf("warm", "professional", "energetic", "calm").forEach { style ->
+                            FilterChip(
+                                selected = speakingStyle == style,
+                                onClick = { speakingStyle = style },
+                                label = { Text(style.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall) },
+                            )
+                        }
+                    }
 
                     Text(
                         text = String.format(Locale.US, "Speech Rate: %.2fx", voiceSpeed),
@@ -378,6 +541,9 @@ fun VoiceSettingsScreen(
                                     autoListenLoop = autoListenLoop,
                                     voiceSpeed = voiceSpeed.toDouble(),
                                     voicePitch = voicePitch.toDouble(),
+                                    voiceProfile = voiceProfile,
+                                    speakingStyle = speakingStyle,
+                                    languageMode = languageMode,
                                     personaPrompt = personaPrompt,
                                     preferredModel = preferredModel,
                                 )
@@ -401,6 +567,7 @@ fun VoiceSettingsScreen(
             OutlinedButton(
                 onClick = {
                     WakeWordService.stop(context)
+                    FloatingCompanionService.stop(context)
                     onSignOut()
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -420,6 +587,33 @@ fun VoiceSettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    label: String,
+    granted: Boolean,
+    onGrant: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = if (granted) "Granted" else "Permission needed",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (granted) EmeraldLive else AmberWarm,
+            )
+        }
+        if (!granted) {
+            OutlinedButton(onClick = onGrant) {
+                Text("Grant")
+            }
         }
     }
 }

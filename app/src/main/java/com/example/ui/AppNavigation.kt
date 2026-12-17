@@ -1,24 +1,32 @@
 package com.example.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -35,10 +43,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -55,15 +65,18 @@ import com.example.auth.AuthScreen
 import com.example.auth.signOutWithCleanup
 import com.example.data.AaiyraRepository
 import com.example.data.AiRepository
-import com.example.data.OWNER_BOOTSTRAP_EMAIL
+import com.example.data.OWNER_BOOTSTRAP_EMAILS
+import com.example.model.UiState
 import com.example.ui.screens.LiveVoiceScreen
 import com.example.ui.screens.OwnerDashboardScreen
 import com.example.ui.screens.SessionsScreen
 import com.example.ui.screens.VoiceSettingsScreen
+import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianVoid
 import com.example.viewmodel.AaiyraViewModel
+import com.example.voice.NetworkMonitor
 import com.example.voice.VoiceEngine
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -101,7 +114,7 @@ fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
     } else {
         val uid = user.uid
         val isBootstrapOwner = user.isEmailVerified &&
-            user.email.equals(OWNER_BOOTSTRAP_EMAIL, ignoreCase = true)
+            (user.email?.lowercase() in OWNER_BOOTSTRAP_EMAILS)
         key(uid) {
             AuthenticatedAaiyraShell(
                 currentUserId = uid,
@@ -133,6 +146,7 @@ private fun AuthenticatedAaiyraShell(
                     repository = AaiyraRepository(db),
                     aiRepository = AiRepository(),
                     voiceEngine = VoiceEngine(app),
+                    networkMonitor = NetworkMonitor(app),
                     currentUserId = currentUserId,
                     isOwner = isOwner,
                 )
@@ -191,17 +205,66 @@ private fun AuthenticatedAaiyraShell(
     val audioLevel by viewModel.audioLevel.collectAsStateWithLifecycle()
     val partialTranscript by viewModel.partialTranscript.collectAsStateWithLifecycle()
     val streamingReply by viewModel.streamingReply.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val pendingAction by viewModel.pendingAction.collectAsStateWithLifecycle()
     val wakeServiceActive by viewModel.wakeServiceActive.collectAsStateWithLifecycle()
     val wakeHeardPreview by viewModel.wakeHeardPreview.collectAsStateWithLifecycle()
     val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
     val activeSessionId by viewModel.activeSessionId.collectAsStateWithLifecycle()
 
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
+    val allUsersState by viewModel.allUsersState.collectAsStateWithLifecycle()
     val voiceSettingsState by viewModel.voiceSettingsState.collectAsStateWithLifecycle()
     val sessionsState by viewModel.sessionsState.collectAsStateWithLifecycle()
     val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
     val auditLogsState by viewModel.auditLogsState.collectAsStateWithLifecycle()
     val ownerConfigState by viewModel.ownerConfigState.collectAsStateWithLifecycle()
+    val geminiHealth by viewModel.geminiHealth.collectAsStateWithLifecycle()
+    val testingGemini by viewModel.testingGemini.collectAsStateWithLifecycle()
+
+    val currentProfile = (profileState as? UiState.Success)?.data
+    if (currentProfile?.accountStatus == "suspended" && !isOwner) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianVoid)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Block,
+                    contentDescription = "Account suspended",
+                    tint = CoralAlert,
+                    modifier = Modifier.size(56.dp),
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "Account Suspended",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = CoralAlert,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Access to Aaiyra has been suspended by the workspace Owner.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Button(
+                    onClick = { signOutWithCleanup(credentialManager, scope) },
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
+                ) {
+                    Text("Sign Out")
+                }
+            }
+        }
+        return
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -282,12 +345,16 @@ private fun AuthenticatedAaiyraShell(
                                 messagesState = messagesState,
                                 voiceSettingsState = voiceSettingsState,
                                 wakeServiceActive = wakeServiceActive,
+                                isOnline = isOnline,
+                                pendingAction = pendingAction,
                                 statusBanner = statusBanner,
                                 onStartVoiceTurn = viewModel::startVoiceTurn,
                                 onStopVoiceActivity = viewModel::stopVoiceActivity,
                                 onSendTextPrompt = { prompt ->
                                     viewModel.sendPrompt(prompt, voiceInput = false)
                                 },
+                                onConfirmNativeAction = { viewModel.confirmPendingAction(context) },
+                                onDismissNativeAction = viewModel::dismissPendingAction,
                                 onNewSession = { viewModel.startNewSession("voice") },
                                 onDismissBanner = viewModel::clearBanner,
                             )
@@ -308,10 +375,16 @@ private fun AuthenticatedAaiyraShell(
                             OwnerDashboardScreen(
                                 isOwner = viewModel.isOwner,
                                 profileState = profileState,
+                                allUsersState = allUsersState,
                                 sessionsState = sessionsState,
                                 auditLogsState = auditLogsState,
                                 ownerConfigState = ownerConfigState,
+                                geminiHealth = geminiHealth,
+                                testingGemini = testingGemini,
                                 wakeServiceActive = wakeServiceActive,
+                                onTestGeminiConnection = viewModel::testGeminiConnection,
+                                onToggleUserSuspension = viewModel::toggleUserSuspension,
+                                onRevokeUserSession = viewModel::revokeUserSession,
                                 onSaveOwnerConfig = viewModel::saveOwnerConfig,
                             )
                         }

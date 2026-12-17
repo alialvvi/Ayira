@@ -10,6 +10,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +28,10 @@ class VoiceEngine(context: Context) {
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
     private var speechSpeed = 1.0f
-    private var speechPitch = 1.0f
+    private var speechPitch = 1.08f
+    private var voiceProfile = "female_warm"
+    private var speakingStyle = "warm"
+    private var languageMode = "auto"
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -49,9 +53,8 @@ class VoiceEngine(context: Context) {
     init {
         textToSpeech = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                textToSpeech?.language = Locale.getDefault()
-                textToSpeech?.setSpeechRate(speechSpeed)
-                textToSpeech?.setPitch(speechPitch)
+                ttsReady = true
+                applyVoiceConfiguration()
                 textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         _isSpeaking.value = true
@@ -79,20 +82,67 @@ class VoiceEngine(context: Context) {
                         }
                     }
                 })
-                ttsReady = true
             } else {
                 Log.w(TAG, "TextToSpeech initialization returned status=$status")
             }
         }
     }
 
-    fun updateVoiceParams(speed: Float, pitch: Float) {
+    fun updateVoiceParams(
+        speed: Float,
+        pitch: Float,
+        profile: String = voiceProfile,
+        style: String = speakingStyle,
+        language: String = languageMode,
+    ) {
         speechSpeed = speed.coerceIn(0.5f, 2.0f)
         speechPitch = pitch.coerceIn(0.5f, 2.0f)
+        voiceProfile = profile
+        speakingStyle = style
+        languageMode = language
         if (ttsReady) {
-            textToSpeech?.setSpeechRate(speechSpeed)
-            textToSpeech?.setPitch(speechPitch)
+            applyVoiceConfiguration()
         }
+    }
+
+    private fun applyVoiceConfiguration() {
+        val tts = textToSpeech ?: return
+        val targetLocale = when (languageMode) {
+            "urdu" -> Locale("ur", "PK")
+            else -> Locale.US
+        }
+        tts.language = targetLocale
+
+        val styleRateMultiplier = when (speakingStyle) {
+            "energetic" -> 1.08f
+            "calm" -> 0.92f
+            "professional" -> 1.0f
+            else -> 0.98f
+        }
+        val profilePitchOffset = when (voiceProfile) {
+            "female_crisp" -> 0.06f
+            "female_calm" -> -0.04f
+            else -> 0.04f
+        }
+
+        tts.setSpeechRate((speechSpeed * styleRateMultiplier).coerceIn(0.5f, 2.0f))
+        tts.setPitch((speechPitch + profilePitchOffset).coerceIn(0.6f, 1.8f))
+
+        val preferredFemale = selectExpressiveFemaleVoice(tts.voices, targetLocale)
+        if (preferredFemale != null) {
+            tts.voice = preferredFemale
+        }
+    }
+
+    private fun selectExpressiveFemaleVoice(voices: Set<Voice>?, locale: Locale): Voice? {
+        if (voices.isNullOrEmpty()) return null
+        val localeMatches = voices.filter { it.locale.language == locale.language && !it.isNetworkConnectionRequired }
+        val pool = localeMatches.ifEmpty { voices.filter { it.locale.language == locale.language } }
+        val femaleHints = listOf("female", "sfg", "iob", "sfb", "tpf", "iol", "neural", "wavenet")
+        return pool.firstOrNull { v ->
+            val lower = v.name.lowercase(Locale.ROOT)
+            femaleHints.any { hint -> lower.contains(hint) }
+        } ?: pool.firstOrNull()
     }
 
     fun startListening(
@@ -174,10 +224,16 @@ class VoiceEngine(context: Context) {
                 })
             }
 
+            val recognitionLang = when (languageMode) {
+                "urdu" -> "ur-PK"
+                "english", "roman_urdu" -> "en-US"
+                else -> Locale.getDefault().toLanguageTag()
+            }
+
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, recognitionLang)
             }
             speechRecognizer?.startListening(intent)
         }

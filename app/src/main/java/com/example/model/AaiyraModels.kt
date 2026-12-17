@@ -15,6 +15,8 @@ data class UserProfile(
     val email: String = "",
     val photoUrl: String? = null,
     val role: String = "member",
+    val accountStatus: String = "active",
+    val sessionVersion: Long = 1L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
@@ -28,8 +30,11 @@ data class VoiceSettings(
     val wakePhrase: String = "Hey Aaiyra",
     val autoListenLoop: Boolean = true,
     val voiceSpeed: Double = 1.0,
-    val voicePitch: Double = 1.0,
-    val personaPrompt: String = "Be warm, sharp, and concise for natural voice conversation.",
+    val voicePitch: Double = 1.08,
+    val voiceProfile: String = "female_warm",
+    val speakingStyle: String = "warm",
+    val languageMode: String = "auto",
+    val personaPrompt: String = "Be warm, expressive, and concise for natural voice conversation.",
     val preferredModel: String = "gemini-4-hydrogen",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -77,12 +82,17 @@ data class AuditLog(
 @IgnoreExtraProperties
 data class OwnerConfig(
     @DocumentId val id: String = "",
-    val ownerEmail: String = "alialvvi27@gmail.com",
+    val ownerEmail: String = "alialvvi28@gmail.com",
     val maintenanceMode: Boolean = false,
     val wakeWordGlobalEnabled: Boolean = true,
     val defaultPrimaryModel: String = "gemini-4-hydrogen",
     val defaultFallbackModel: String = "gemini-3.5-flash-lite",
+    val defaultVoiceProfile: String = "female_warm",
+    val defaultSpeakingStyle: String = "warm",
     val maxDailyRequestsPerUser: Long = 250L,
+    val minimumSupportedVersion: String = "1.0.0",
+    val latestReleaseTag: String = "v1.0.0",
+    val releaseNotes: String = "Aaiyra real-time Gemini Live voice and Super Owner Dashboard.",
     val systemNotice: String = "Aaiyra Neural Voice Studio online.",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -108,4 +118,26 @@ data class AiStreamChunk(
     val modelUsed: String,
     val completed: Boolean,
     val latencyMs: Long,
+)
+
+data class GeminiHealthResult(
+    val healthy: Boolean,
+    val modelUsed: String,
+    val latencyMs: Long,
+    val message: String,
+)
+
+enum class NativeActionType {
+    LAUNCH_APP,
+    DIAL_CONTACT,
+    WHATSAPP_MESSAGE,
+    GMAIL_COMPOSE,
+}
+
+data class PendingNativeAction(
+    val type: NativeActionType,
+    val title: String,
+    val summary: String,
+    val target: String,
+    val body: String = "",
 )

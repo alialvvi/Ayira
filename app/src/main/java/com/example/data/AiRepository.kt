@@ -3,6 +3,7 @@ package com.example.data
 import android.util.Log
 import com.example.model.AiStreamChunk
 import com.example.model.AssistantMessage
+import com.example.model.GeminiHealthResult
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -48,7 +49,8 @@ class AiRepository {
         content {
             text(
                 """
-                You are Aaiyra, a responsive, intelligent real-time voice and workspace AI assistant.
+                You are Aaiyra, a warm, expressive, intelligent female AI voice and workspace assistant.
+                You fluently understand and respond in English, Urdu (اردو), and Roman Urdu based on the user's language preference or query language.
                 Keep spoken responses natural, crisp, and direct (typically 1 to 3 sentences unless the user asks for depth).
                 Avoid markdown symbols like asterisks or bullet characters when replying to voice queries so speech synthesis sounds natural.
                 Never fabricate device state, permissions, or external actions you did not execute.
@@ -91,18 +93,70 @@ class AiRepository {
         return false
     }
 
+    suspend fun testConnection(modelName: String = MODEL_PRIMARY): GeminiHealthResult {
+        val startMs = System.currentTimeMillis()
+        val targetModel = if (modelName == MODEL_FALLBACK) fallbackModel else primaryModel
+        val targetName = if (modelName == MODEL_FALLBACK) MODEL_FALLBACK else MODEL_PRIMARY
+        return try {
+            val response = withTimeout(15_000L) {
+                targetModel.generateContent("Reply with 'Aaiyra neural link verified' in 5 words or fewer.")
+            }
+            val latency = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+            val text = response.text.orEmpty().trim()
+            if (text.isNotEmpty()) {
+                GeminiHealthResult(
+                    healthy = true,
+                    modelUsed = targetName,
+                    latencyMs = latency,
+                    message = text,
+                )
+            } else {
+                GeminiHealthResult(
+                    healthy = false,
+                    modelUsed = targetName,
+                    latencyMs = latency,
+                    message = "Empty response from $targetName",
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val latency = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+            Log.e(TAG, "Gemini connection test failed", e)
+            GeminiHealthResult(
+                healthy = false,
+                modelUsed = targetName,
+                latencyMs = latency,
+                message = e.localizedMessage ?: "Connection failed",
+            )
+        }
+    }
+
     fun streamAssistantReply(
         userPrompt: String,
         historyMessages: List<AssistantMessage>,
         personaPrompt: String,
+        speakingStyle: String,
+        languageMode: String,
         preferredModel: String,
     ): Flow<AiStreamChunk> = flow {
         val startMs = System.currentTimeMillis()
+        val languageDirective = when (languageMode) {
+            "urdu" -> "Respond in natural Urdu script."
+            "roman_urdu" -> "Respond in natural Roman Urdu."
+            "english" -> "Respond in natural English."
+            else -> "Match the user's language seamlessly (English, Urdu, or Roman Urdu)."
+        }
+        val styleDirective = "Speaking tone: $speakingStyle. $languageDirective"
+        val combinedInstruction = if (personaPrompt.isNotBlank()) {
+            "$personaPrompt $styleDirective"
+        } else {
+            styleDirective
+        }
+
         val chatHistory = buildList {
-            if (personaPrompt.isNotBlank()) {
-                add(content("user") { text("Persona instruction: $personaPrompt") })
-                add(content("model") { text("Understood. I will respond in that style.") })
-            }
+            add(content("user") { text("Voice & persona setting: $combinedInstruction") })
+            add(content("model") { text("Understood. I will respond naturally in that tone and language.") })
             historyMessages.takeLast(12).forEach { msg ->
                 val role = if (msg.sender == "user") "user" else "model"
                 if (msg.text.isNotBlank()) {

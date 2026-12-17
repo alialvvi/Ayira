@@ -26,7 +26,7 @@ service cloud.firestore {
     function isBootstrapOwner() {
       return isSignedIn() &&
              request.auth.token.email_verified == true &&
-             request.auth.token.email == 'alialvvi27@gmail.com';
+             request.auth.token.email in ['alialvvi27@gmail.com', 'alialvvi28@gmail.com'];
     }
 
     function isAdmin() {
@@ -44,6 +44,8 @@ service cloud.firestore {
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
              data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
              data.role in ['owner', 'member'] &&
+             data.accountStatus in ['active', 'suspended'] &&
+             data.sessionVersion is int && data.sessionVersion >= 1 && data.sessionVersion <= 100000 &&
              (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -56,6 +58,9 @@ service cloud.firestore {
              data.autoListenLoop is bool &&
              data.voiceSpeed is number && data.voiceSpeed >= 0.5 && data.voiceSpeed <= 2.0 &&
              data.voicePitch is number && data.voicePitch >= 0.5 && data.voicePitch <= 2.0 &&
+             data.voiceProfile in ['female_warm', 'female_crisp', 'female_calm'] &&
+             data.speakingStyle in ['warm', 'professional', 'energetic', 'calm'] &&
+             data.languageMode in ['auto', 'english', 'urdu', 'roman_urdu'] &&
              data.personaPrompt is string && data.personaPrompt.size() <= 1000 &&
              data.preferredModel in ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -87,7 +92,7 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
              data.detail is string && data.detail.size() <= 500 &&
-             data.status in ['success', 'warning', 'error'] &&
+             data.status in ['success', 'warning', 'error', 'security'] &&
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
@@ -97,7 +102,12 @@ service cloud.firestore {
              data.wakeWordGlobalEnabled is bool &&
              data.defaultPrimaryModel in ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'] &&
              data.defaultFallbackModel in ['gemini-3.5-flash-lite'] &&
+             data.defaultVoiceProfile in ['female_warm', 'female_crisp', 'female_calm'] &&
+             data.defaultSpeakingStyle in ['warm', 'professional', 'energetic', 'calm'] &&
              data.maxDailyRequestsPerUser is int && data.maxDailyRequestsPerUser >= 1 && data.maxDailyRequestsPerUser <= 10000 &&
+             data.minimumSupportedVersion is string && data.minimumSupportedVersion.size() >= 1 && data.minimumSupportedVersion.size() <= 24 &&
+             data.latestReleaseTag is string && data.latestReleaseTag.size() >= 1 && data.latestReleaseTag.size() <= 32 &&
+             data.releaseNotes is string && data.releaseNotes.size() <= 1000 &&
              data.systemNotice is string && data.systemNotice.size() <= 500 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -115,15 +125,15 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isAdmin() &&
                        isValidId(configId) &&
-                       incoming().keys().hasAll(['ownerEmail', 'maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'maxDailyRequestsPerUser', 'systemNotice', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['ownerEmail', 'maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'maxDailyRequestsPerUser', 'systemNotice', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['ownerEmail', 'maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'defaultVoiceProfile', 'defaultSpeakingStyle', 'maxDailyRequestsPerUser', 'minimumSupportedVersion', 'latestReleaseTag', 'releaseNotes', 'systemNotice', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerEmail', 'maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'defaultVoiceProfile', 'defaultSpeakingStyle', 'maxDailyRequestsPerUser', 'minimumSupportedVersion', 'latestReleaseTag', 'releaseNotes', 'systemNotice', 'createdAt', 'updatedAt']) &&
                        isValidOwnerConfig(incoming());
       allow update: if isAdmin() &&
                        isValidId(configId) &&
                        isValidOwnerConfig(incoming()) &&
                        incoming().ownerEmail == existing().ownerEmail &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'maxDailyRequestsPerUser', 'systemNotice', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['maintenanceMode', 'wakeWordGlobalEnabled', 'defaultPrimaryModel', 'defaultFallbackModel', 'defaultVoiceProfile', 'defaultSpeakingStyle', 'maxDailyRequestsPerUser', 'minimumSupportedVersion', 'latestReleaseTag', 'releaseNotes', 'systemNotice', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -134,9 +144,11 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        incoming().userId == request.auth.uid &&
-                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'accountStatus', 'sessionVersion', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'role', 'accountStatus', 'sessionVersion', 'createdAt', 'updatedAt']) &&
                        (incoming().role == 'member' || (incoming().role == 'owner' && isAdmin())) &&
+                       incoming().accountStatus == 'active' &&
+                       incoming().sessionVersion == 1 &&
                        isValidUserProfile(incoming());
 
       allow update: if isValidId(userId) &&
@@ -146,11 +158,13 @@ service cloud.firestore {
                           incoming().userId == existing().userId &&
                           incoming().createdAt == existing().createdAt &&
                           incoming().role == existing().role &&
+                          incoming().accountStatus == existing().accountStatus &&
+                          incoming().sessionVersion == existing().sessionVersion &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt'])) ||
                          (isAdmin() &&
                           incoming().userId == existing().userId &&
                           incoming().createdAt == existing().createdAt &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'role', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'role', 'accountStatus', 'sessionVersion', 'updatedAt']))
                        );
 
       allow delete: if isOwner(userId) && isValidId(userId);
@@ -162,8 +176,8 @@ service cloud.firestore {
         allow create: if isOwner(userId) &&
                          isValidId(userId) && isValidId(settingId) &&
                          incoming().userId == request.auth.uid &&
-                         incoming().keys().hasAll(['userId', 'wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'personaPrompt', 'preferredModel', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'personaPrompt', 'preferredModel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasAll(['userId', 'wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'voiceProfile', 'speakingStyle', 'languageMode', 'personaPrompt', 'preferredModel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'voiceProfile', 'speakingStyle', 'languageMode', 'personaPrompt', 'preferredModel', 'createdAt', 'updatedAt']) &&
                          isValidVoiceSettings(incoming());
 
         allow update: if (isOwner(userId) || isAdmin()) &&
@@ -171,7 +185,7 @@ service cloud.firestore {
                          isValidVoiceSettings(incoming()) &&
                          incoming().userId == existing().userId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'personaPrompt', 'preferredModel', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['wakeWordEnabled', 'wakePhrase', 'autoListenLoop', 'voiceSpeed', 'voicePitch', 'voiceProfile', 'speakingStyle', 'languageMode', 'personaPrompt', 'preferredModel', 'updatedAt']);
 
         allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(settingId);
       }

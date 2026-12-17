@@ -18,6 +18,7 @@ jobs:
   build-and-release:
     name: Build Aaiyra Assistant APK & Release
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
@@ -129,11 +130,22 @@ jobs:
           rm -f my-upload-key.jks .env
 
       - name: Upload APK & Source Artifacts
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: aaiyra-assistant-artifacts
           path: APK_DOWNLOAD/
           if-no-files-found: error
+
+      - name: Upload Build & Test Failure Logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aaiyra-build-failure-logs
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
 
       - name: Publish GitHub Release (Signed Production Build Only)
         if: steps.signing.outputs.has_release_signing == 'true'

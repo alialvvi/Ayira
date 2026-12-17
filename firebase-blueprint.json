@@ -2,22 +2,24 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated user profile and role assignment for Aaiyra Assistant.",
+      "description": "Authenticated user profile, account status, and role assignment for Aaiyra Assistant.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
         "displayName": { "type": "string", "description": "User display name." },
-        "email": { "type": "string", "description": "User Google email address." },
+        "email": { "type": "string", "description": "User email address." },
         "photoUrl": { "type": "string", "description": "Optional profile photo URL." },
         "role": { "type": "string", "enum": ["owner", "member"], "description": "Access role for Owner Dashboard." },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"], "description": "Account activation state managed by Super Owner." },
+        "sessionVersion": { "type": "integer", "description": "Monotonic session counter incremented on Owner session revocation." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
-      "required": ["userId", "displayName", "email", "role", "createdAt", "updatedAt"]
+      "required": ["userId", "displayName", "email", "role", "accountStatus", "sessionVersion", "createdAt", "updatedAt"]
     },
     "VoiceSettings": {
       "title": "VoiceSettings",
-      "description": "Per-user voice, wake-word, and Gemini persona preferences.",
+      "description": "Per-user voice, female persona, speaking style, language, and wake-word preferences.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Owner user UID." },
@@ -26,12 +28,15 @@
         "autoListenLoop": { "type": "boolean", "description": "Whether live voice loop resumes listening after speaking." },
         "voiceSpeed": { "type": "number", "description": "TTS speech rate multiplier (0.5 to 2.0)." },
         "voicePitch": { "type": "number", "description": "TTS pitch multiplier (0.5 to 2.0)." },
+        "voiceProfile": { "type": "string", "enum": ["female_warm", "female_crisp", "female_calm"], "description": "Expressive female voice profile." },
+        "speakingStyle": { "type": "string", "enum": ["warm", "professional", "energetic", "calm"], "description": "Emotion and speaking style preset." },
+        "languageMode": { "type": "string", "enum": ["auto", "english", "urdu", "roman_urdu"], "description": "Voice & response language mode." },
         "personaPrompt": { "type": "string", "description": "Custom assistant persona instructions." },
         "preferredModel": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.5-flash-lite"], "description": "Preferred Gemini model." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
-      "required": ["userId", "wakeWordEnabled", "wakePhrase", "autoListenLoop", "voiceSpeed", "voicePitch", "personaPrompt", "preferredModel", "createdAt", "updatedAt"]
+      "required": ["userId", "wakeWordEnabled", "wakePhrase", "autoListenLoop", "voiceSpeed", "voicePitch", "voiceProfile", "speakingStyle", "languageMode", "personaPrompt", "preferredModel", "createdAt", "updatedAt"]
     },
     "AssistantSession": {
       "title": "AssistantSession",
@@ -66,20 +71,20 @@
     },
     "AuditLog": {
       "title": "AuditLog",
-      "description": "Voice, AI inference, and Owner Dashboard telemetry log.",
+      "description": "Voice, AI inference, security, and Owner Dashboard telemetry log.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Owner user UID." },
         "action": { "type": "string", "description": "Event action label." },
         "detail": { "type": "string", "description": "Event details." },
-        "status": { "type": "string", "enum": ["success", "warning", "error"], "description": "Outcome severity." },
+        "status": { "type": "string", "enum": ["success", "warning", "error", "security"], "description": "Outcome severity." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." }
       },
       "required": ["userId", "action", "detail", "status", "createdAt"]
     },
     "OwnerConfig": {
       "title": "OwnerConfig",
-      "description": "Super Owner global governance and model routing policy.",
+      "description": "Super Owner global governance, release management, voice policy, and model routing.",
       "type": "object",
       "properties": {
         "ownerEmail": { "type": "string", "description": "Super Owner verified email." },
@@ -87,12 +92,17 @@
         "wakeWordGlobalEnabled": { "type": "boolean", "description": "Global wake-word service policy." },
         "defaultPrimaryModel": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"], "description": "Default primary Gemini model." },
         "defaultFallbackModel": { "type": "string", "enum": ["gemini-3.5-flash-lite"], "description": "Default fallback Gemini model." },
+        "defaultVoiceProfile": { "type": "string", "enum": ["female_warm", "female_crisp", "female_calm"], "description": "Default female voice profile." },
+        "defaultSpeakingStyle": { "type": "string", "enum": ["warm", "professional", "energetic", "calm"], "description": "Default speaking style." },
         "maxDailyRequestsPerUser": { "type": "integer", "description": "Daily request quota limit." },
+        "minimumSupportedVersion": { "type": "string", "description": "Minimum supported app version." },
+        "latestReleaseTag": { "type": "string", "description": "Latest release tag." },
+        "releaseNotes": { "type": "string", "description": "Release summary notes." },
         "systemNotice": { "type": "string", "description": "Owner operational note." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
-      "required": ["ownerEmail", "maintenanceMode", "wakeWordGlobalEnabled", "defaultPrimaryModel", "defaultFallbackModel", "maxDailyRequestsPerUser", "systemNotice", "createdAt", "updatedAt"]
+      "required": ["ownerEmail", "maintenanceMode", "wakeWordGlobalEnabled", "defaultPrimaryModel", "defaultFallbackModel", "defaultVoiceProfile", "defaultSpeakingStyle", "maxDailyRequestsPerUser", "minimumSupportedVersion", "latestReleaseTag", "releaseNotes", "systemNotice", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -102,7 +112,7 @@
     },
     "/users/{userId}/voice_settings/{settingId}": {
       "schema": { "$ref": "#/entities/VoiceSettings" },
-      "description": "User voice and wake-word settings."
+      "description": "User voice, language, and wake-word settings."
     },
     "/users/{userId}/sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/AssistantSession" },
@@ -114,7 +124,7 @@
     },
     "/users/{userId}/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
-      "description": "User telemetry and audit trail."
+      "description": "User telemetry, security events, and audit trail."
     },
     "/owner_configs/{configId}": {
       "schema": { "$ref": "#/entities/OwnerConfig" },
