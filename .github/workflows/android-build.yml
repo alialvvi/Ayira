@@ -169,6 +169,17 @@ jobs:
 
           test -s APK_DOWNLOAD/AAIYRA_ASSISTANT_TEST.apk
           test -s APK_DOWNLOAD/AAIYRA_ASSISTANT_SOURCE.zip
+
+          AAPT2_BIN="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/36.0.0/aapt2"
+          if [ -x "$AAPT2_BIN" ]; then
+            BADGING="$("$AAPT2_BIN" dump badging APK_DOWNLOAD/AAIYRA_ASSISTANT_TEST.apk | head -n 5)"
+            echo "$BADGING"
+            echo "$BADGING" | grep -q "package: name='com.aistudio.aaiyra.vqwzkm'" || {
+              echo "::error::APK package ID does not match com.aistudio.aaiyra.vqwzkm"
+              exit 1
+            }
+          fi
+
           ls -lh APK_DOWNLOAD/
 
       - name: Cleanup Sensitive Files
@@ -182,6 +193,7 @@ jobs:
         with:
           name: AAIYRA_ANDROID_APK
           path: APK_DOWNLOAD/
+          retention-days: 30
           if-no-files-found: error
 
       - name: Upload Build & Test Failure Logs
@@ -193,6 +205,7 @@ jobs:
             build/reports/
             app/build/reports/
             app/build/test-results/
+          retention-days: 14
           if-no-files-found: ignore
 
       - name: Publish GitHub Release (Signed Production Build Only)
