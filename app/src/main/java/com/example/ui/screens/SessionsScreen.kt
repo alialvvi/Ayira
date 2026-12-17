@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AssistantMessage
 import com.example.model.AssistantSession
+import com.example.model.DEFAULT_ASSISTANT_NAME
 import com.example.model.UiState
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.ObsidianBorder
@@ -57,6 +58,8 @@ fun SessionsScreen(
     sessionsState: UiState<List<AssistantSession>>,
     messagesState: UiState<List<AssistantMessage>>,
     activeSessionId: String?,
+    assistantName: String = DEFAULT_ASSISTANT_NAME,
+    userPreferredName: String = "",
     onSelectSession: (String) -> Unit,
     onNewSession: () -> Unit,
     onDeleteSession: (String) -> Unit,
@@ -89,6 +92,8 @@ fun SessionsScreen(
                 )
                 SessionDetailPane(
                     messagesState = messagesState,
+                    assistantName = assistantName,
+                    userPreferredName = userPreferredName,
                     showBackButton = false,
                     onBack = {},
                     modifier = Modifier
@@ -101,6 +106,8 @@ fun SessionsScreen(
                 BackHandler { showingDetailOnCompact = false }
                 SessionDetailPane(
                     messagesState = messagesState,
+                    assistantName = assistantName,
+                    userPreferredName = userPreferredName,
                     showBackButton = true,
                     onBack = { showingDetailOnCompact = false },
                     modifier = Modifier.fillMaxSize(),
@@ -269,6 +276,8 @@ private fun SessionListPane(
 @Composable
 private fun SessionDetailPane(
     messagesState: UiState<List<AssistantMessage>>,
+    assistantName: String,
+    userPreferredName: String,
     showBackButton: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -321,19 +330,26 @@ private fun SessionDetailPane(
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(msgs, key = { it.id }) { msg ->
-                            val isAaiyra = msg.sender == "aaiyra"
+                            val isAssistant = msg.sender == "aaiyra"
+                            val safeAssistant = assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }
+                            val safeUser = userPreferredName.trim()
+                            val badgeText = if (isAssistant) {
+                                "${safeAssistant.uppercase()} · ${msg.modelUsed ?: "gemini"}"
+                            } else {
+                                "${if (safeUser.isNotEmpty()) safeUser.uppercase() else "YOU"}${if (msg.voiceInput) " · VOICE" else ""}"
+                            }
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (isAaiyra) ObsidianSurface else ObsidianSurfaceElevated,
+                                color = if (isAssistant) ObsidianSurface else ObsidianSurfaceElevated,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp)),
                             ) {
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Text(
-                                        text = if (isAaiyra) "AAIYRA · ${msg.modelUsed ?: "gemini"}" else "YOU${if (msg.voiceInput) " · VOICE" else ""}",
+                                        text = badgeText,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isAaiyra) CyanPulse else VioletAurora,
+                                        color = if (isAssistant) CyanPulse else VioletAurora,
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(

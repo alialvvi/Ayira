@@ -44,12 +44,14 @@ class FloatingCompanionService : Service() {
             resources.displayMetrics
         ).toInt()
 
+        val activeAssistant = VoiceSessionBridge.assistantName.value
+        val badgeLetter = activeAssistant.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
         val pill = TextView(this).apply {
-            text = "A"
+            text = badgeLetter
             textSize = 20f
             setTextColor(0xFF04131B.toInt())
             gravity = Gravity.CENTER
-            contentDescription = "Open Aaiyra Voice Companion"
+            contentDescription = "Open $activeAssistant Voice Companion"
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF2DE2E6.toInt(), 0xFF8B5CF6.toInt())

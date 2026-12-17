@@ -51,14 +51,17 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.MODEL_FALLBACK
 import com.example.data.MODEL_PRIMARY
+import com.example.model.DEFAULT_ASSISTANT_NAME
 import com.example.model.UiState
 import com.example.model.VoiceSettings
+import com.example.model.buildPersonalizedGreeting
 import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.EmeraldLive
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.ObsidianSurfaceElevated
 import com.example.ui.theme.ObsidianVoid
 import com.example.voice.FloatingCompanionService
 import com.example.voice.WakeWordService
@@ -69,12 +72,16 @@ fun VoiceSettingsScreen(
     voiceSettingsState: UiState<VoiceSettings>,
     wakeServiceActive: Boolean,
     wakeHeardPreview: String,
+    greetingPreview: String?,
     onSaveSettings: (VoiceSettings) -> Unit,
+    onPreviewGreeting: (VoiceSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val settings = (voiceSettingsState as? UiState.Success)?.data ?: VoiceSettings()
 
+    var assistantName by remember(settings) { mutableStateOf(settings.assistantName) }
+    var userPreferredName by remember(settings) { mutableStateOf(settings.userPreferredName) }
     var wakeWordEnabled by remember(settings) { mutableStateOf(settings.wakeWordEnabled) }
     var wakePhrase by remember(settings) { mutableStateOf(settings.wakePhrase) }
     var autoListenLoop by remember(settings) { mutableStateOf(settings.autoListenLoop) }
@@ -87,6 +94,27 @@ fun VoiceSettingsScreen(
     var preferredModel by remember(settings) { mutableStateOf(settings.preferredModel) }
     var floatingCompanionActive by remember { mutableStateOf(false) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
+    var localGreetingPreview by remember(greetingPreview) { mutableStateOf(greetingPreview) }
+    var saveFeedbackMessage by remember { mutableStateOf<String?>(null) }
+
+    val buildDraftSettings: () -> VoiceSettings = {
+        settings.copy(
+            assistantName = assistantName,
+            userPreferredName = userPreferredName,
+            wakeWordEnabled = wakeWordEnabled,
+            wakePhrase = wakePhrase,
+            autoListenLoop = autoListenLoop,
+            voiceSpeed = voiceSpeed.toDouble(),
+            voicePitch = voicePitch.toDouble(),
+            voiceProfile = voiceProfile,
+            speakingStyle = speakingStyle,
+            languageMode = languageMode,
+            personaPrompt = personaPrompt,
+            preferredModel = preferredModel,
+        )
+    }
+
+    val draftAssistantLabel = assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -102,6 +130,8 @@ fun VoiceSettingsScreen(
     val hasOverlayPermission = Settings.canDrawOverlays(context)
 
     LaunchedEffect(settings) {
+        assistantName = settings.assistantName
+        userPreferredName = settings.userPreferredName
         wakeWordEnabled = settings.wakeWordEnabled
         wakePhrase = settings.wakePhrase
         autoListenLoop = settings.autoListenLoop
@@ -183,9 +213,197 @@ fun VoiceSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
-                text = "VOICE, LANGUAGE & PERMISSIONS",
+                text = "IDENTITY, VOICE & PERMISSIONS",
                 style = MaterialTheme.typography.headlineMedium,
             )
+
+            // Personalized Identity (Two-Way Naming & Separate Wake Word)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CyanPulse.copy(alpha = 0.45f), RoundedCornerShape(18.dp)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "PERSONALIZED IDENTITY",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CyanPulse,
+                    )
+
+                    OutlinedTextField(
+                        value = assistantName,
+                        onValueChange = {
+                            assistantName = it
+                            saveFeedbackMessage = null
+                        },
+                        label = { Text("Assistant Name") },
+                        placeholder = { Text("e.g. Aaiyra, Friday, Noor") },
+                        supportingText = {
+                            Text("Updates assistant headers, greetings, voice intro, and Gemini identity immediately.")
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyanPulse,
+                            unfocusedBorderColor = ObsidianBorder,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("assistant_name_input"),
+                    )
+
+                    OutlinedTextField(
+                        value = userPreferredName,
+                        onValueChange = {
+                            userPreferredName = it
+                            saveFeedbackMessage = null
+                        },
+                        label = { Text("What should I call you?") },
+                        placeholder = { Text("e.g. Ali, Boss, Sir, Friend") },
+                        supportingText = {
+                            Text("Used naturally in greetings and conversations without over-repeating.")
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyanPulse,
+                            unfocusedBorderColor = ObsidianBorder,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("user_name_input"),
+                    )
+
+                    OutlinedTextField(
+                        value = wakePhrase,
+                        onValueChange = {
+                            wakePhrase = it
+                            saveFeedbackMessage = null
+                        },
+                        label = { Text("Wake Word (Separate from Assistant Name)") },
+                        placeholder = { Text("e.g. Hey Aaiyra, Hey Friday") },
+                        supportingText = {
+                            Text("Kept independent from Assistant Name so you can customize your voice trigger separately.")
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyanPulse,
+                            unfocusedBorderColor = ObsidianBorder,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("wake_phrase_input"),
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianSurfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp)),
+                    ) {
+                        Text(
+                            text = "Wake-word engine note: Uses Android's continuous SpeechRecognizer microphone loop while the foreground listener is turned on. Detection accuracy depends on mic quality, quiet surroundings, speech service support, and Android battery optimization rules (not an always-on DSP chip).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                val draft = buildDraftSettings()
+                                onSaveSettings(draft)
+                                val savedName = draft.effectiveAssistantName()
+                                val savedUser = draft.effectiveUserName()
+                                localGreetingPreview = buildPersonalizedGreeting(
+                                    assistantName = savedName,
+                                    userPreferredName = savedUser,
+                                    languageMode = draft.languageMode,
+                                )
+                                saveFeedbackMessage = if (savedUser.isNotEmpty()) {
+                                    "Saved! $savedName will address you as $savedUser."
+                                } else {
+                                    "Saved! Assistant name is now $savedName."
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CyanPulse,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("save_identity_button"),
+                        ) {
+                            Text("Save Changes")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val draft = buildDraftSettings()
+                                localGreetingPreview = buildPersonalizedGreeting(
+                                    assistantName = draft.effectiveAssistantName(),
+                                    userPreferredName = draft.effectiveUserName(),
+                                    languageMode = draft.languageMode,
+                                )
+                                onPreviewGreeting(draft)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("preview_greeting_button"),
+                        ) {
+                            Text("Preview Greeting")
+                        }
+                    }
+
+                    if (!saveFeedbackMessage.isNullOrBlank()) {
+                        Text(
+                            text = saveFeedbackMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = EmeraldLive,
+                            modifier = Modifier.testTag("identity_saved_message"),
+                        )
+                    }
+
+                    val previewText = localGreetingPreview
+                    if (!previewText.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = ObsidianSurfaceElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, CyanPulse.copy(alpha = 0.45f), RoundedCornerShape(12.dp)),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "${draftAssistantLabel.uppercase()} GREETING PREVIEW",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyanPulse,
+                                )
+                                Text(
+                                    text = previewText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.testTag("personalized_greeting_preview"),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             // Permissions Center & Floating Companion
             Surface(
@@ -239,7 +457,7 @@ fun VoiceSettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Floating Companion Orb", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = if (hasOverlayPermission) "Show draggable Aaiyra companion over apps" else "Grant overlay permission above to enable",
+                                text = if (hasOverlayPermission) "Show draggable $draftAssistantLabel companion over apps" else "Grant overlay permission above to enable",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -313,20 +531,6 @@ fun VoiceSettingsScreen(
                         )
                     }
 
-                    OutlinedTextField(
-                        value = wakePhrase,
-                        onValueChange = { wakePhrase = it },
-                        label = { Text("Wake Phrase") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CyanPulse,
-                            unfocusedBorderColor = ObsidianBorder,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("wake_phrase_input"),
-                    )
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -335,7 +539,7 @@ fun VoiceSettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Continuous Hands-Free Loop", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Resume listening automatically after Aaiyra speaks",
+                                text = "Resume listening automatically after $draftAssistantLabel speaks",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -454,7 +658,7 @@ fun VoiceSettingsScreen(
                     OutlinedTextField(
                         value = personaPrompt,
                         onValueChange = { personaPrompt = it },
-                        label = { Text("Aaiyra Persona Instructions") },
+                        label = { Text("$draftAssistantLabel Persona Instructions") },
                         minLines = 2,
                         maxLines = 4,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -468,20 +672,8 @@ fun VoiceSettingsScreen(
 
                     Button(
                         onClick = {
-                            onSaveSettings(
-                                settings.copy(
-                                    wakeWordEnabled = wakeWordEnabled,
-                                    wakePhrase = wakePhrase,
-                                    autoListenLoop = autoListenLoop,
-                                    voiceSpeed = voiceSpeed.toDouble(),
-                                    voicePitch = voicePitch.toDouble(),
-                                    voiceProfile = voiceProfile,
-                                    speakingStyle = speakingStyle,
-                                    languageMode = languageMode,
-                                    personaPrompt = personaPrompt,
-                                    preferredModel = preferredModel,
-                                )
-                            )
+                            onSaveSettings(buildDraftSettings())
+                            saveFeedbackMessage = "Voice and identity settings saved."
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyanPulse,

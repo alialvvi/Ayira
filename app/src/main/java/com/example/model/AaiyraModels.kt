@@ -21,13 +21,18 @@ data class UserProfile(
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
+const val DEFAULT_ASSISTANT_NAME = "Aaiyra"
+const val DEFAULT_WAKE_PHRASE = "Hey Aaiyra"
+
 @Keep
 @IgnoreExtraProperties
 data class VoiceSettings(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val assistantName: String = DEFAULT_ASSISTANT_NAME,
+    val userPreferredName: String = "",
     val wakeWordEnabled: Boolean = false,
-    val wakePhrase: String = "Hey Aaiyra",
+    val wakePhrase: String = DEFAULT_WAKE_PHRASE,
     val autoListenLoop: Boolean = true,
     val voiceSpeed: Double = 1.0,
     val voicePitch: Double = 1.08,
@@ -38,7 +43,39 @@ data class VoiceSettings(
     val preferredModel: String = "gemini-4-hydrogen",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+    fun effectiveAssistantName(): String =
+        assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }
+
+    fun effectiveUserName(): String =
+        userPreferredName.trim()
+}
+
+fun buildPersonalizedGreeting(
+    assistantName: String,
+    userPreferredName: String,
+    languageMode: String = "auto",
+): String {
+    val safeAssistant = assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }
+    val safeUser = userPreferredName.trim()
+    return when (languageMode) {
+        "urdu" -> if (safeUser.isNotEmpty()) {
+            "السلام علیکم $safeUser! میں $safeAssistant ہوں، آپ کی آواز اور کاموں کے لیے حاضر ہوں۔ بتائیے آج کیا مدد کروں؟"
+        } else {
+            "السلام علیکم! میں $safeAssistant ہوں، آپ کی آواز اور کاموں کے لیے حاضر ہوں۔ بتائیے آج کیا مدد کروں؟"
+        }
+        "roman_urdu" -> if (safeUser.isNotEmpty()) {
+            "Assalam-o-Alaikum $safeUser! Main $safeAssistant hoon, aap ki madad ke liye tayyar hoon. Batayein aaj kya karna hai?"
+        } else {
+            "Assalam-o-Alaikum! Main $safeAssistant hoon, aap ki madad ke liye tayyar hoon. Batayein aaj kya karna hai?"
+        }
+        else -> if (safeUser.isNotEmpty()) {
+            "Hello $safeUser, I'm $safeAssistant. I'm listening and ready whenever you are—how can I help today?"
+        } else {
+            "Hello! I'm $safeAssistant. I'm listening and ready whenever you are—how can I help today?"
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

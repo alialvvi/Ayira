@@ -3,6 +3,7 @@ package com.example.data
 import android.util.Log
 import com.example.model.AiStreamChunk
 import com.example.model.AssistantMessage
+import com.example.model.DEFAULT_ASSISTANT_NAME
 import com.example.model.GeminiHealthResult
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -45,37 +46,95 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 class AiRepository {
 
-    private val coreSystemInstruction: Content by lazy {
-        content {
-            text(
-                """
-                You are Aaiyra, a warm, expressive, intelligent female AI voice and workspace assistant.
-                You fluently understand and respond in English, Urdu (اردو), and Roman Urdu based on the user's language preference or query language.
-                Keep spoken responses natural, crisp, and direct (typically 1 to 3 sentences unless the user asks for depth).
-                Avoid markdown symbols like asterisks or bullet characters when replying to voice queries so speech synthesis sounds natural.
-                Never fabricate device state, permissions, or external actions you did not execute.
-                """.trimIndent()
+    companion object {
+        fun buildSystemInstructionText(
+            assistantName: String,
+            userPreferredName: String,
+            personaPrompt: String,
+            speakingStyle: String,
+            languageMode: String,
+        ): String {
+            val safeAssistant = assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }
+            val safeUser = userPreferredName.trim()
+            val languageDirective = when (languageMode) {
+                "urdu" -> "Respond in natural Urdu script."
+                "roman_urdu" -> "Respond in natural Roman Urdu."
+                "english" -> "Respond in natural English."
+                else -> "Match the user's language seamlessly (English, Urdu, or Roman Urdu)."
+            }
+            val userIdentityRule = if (safeUser.isNotEmpty()) {
+                "The user prefers to be called \"$safeUser\". Address the user as $safeUser naturally when greeting or where appropriate—never repeat the name robotically in every single sentence."
+            } else {
+                "No user name has been configured; address the user warmly without inventing a name."
+            }
+            val customPersona = personaPrompt.trim()
+            val personaBlock = if (customPersona.isNotEmpty()) {
+                "Custom persona guidance: $customPersona"
+            } else {
+                ""
+            }
+            return buildString {
+                appendLine("Your name is $safeAssistant. You are a warm, expressive, intelligent female AI voice and workspace assistant.")
+                appendLine("When the user addresses or refers to you as $safeAssistant or asks who you are, respond naturally as $safeAssistant.")
+                appendLine(userIdentityRule)
+                appendLine("Speaking tone: $speakingStyle. $languageDirective")
+                if (personaBlock.isNotEmpty()) {
+                    appendLine(personaBlock)
+                }
+                appendLine("Keep spoken responses natural, crisp, and direct (typically 1 to 3 sentences unless the user asks for depth).")
+                appendLine("Avoid markdown symbols like asterisks or bullet characters when replying to voice queries so speech synthesis sounds natural.")
+                append("Never fabricate device state, permissions, or external actions you did not execute.")
+            }.trim()
+        }
+    }
+
+    private val modelCache = mutableMapOf<Pair<String, String>, GenerativeModel>()
+
+    private fun getOrCreateModel(
+        modelName: String,
+        level: ThinkingLevel,
+        systemInstructionText: String,
+    ): GenerativeModel = synchronized(modelCache) {
+        val key = modelName to systemInstructionText
+        modelCache.getOrPut(key) {
+            Firebase.ai.generativeModel(
+                modelName = modelName,
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = level
+                    }
+                },
+                systemInstruction = content { text(systemInstructionText) },
             )
         }
     }
 
-    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-        Firebase.ai.generativeModel(
-            modelName = modelName,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = level
-                }
-            },
-            systemInstruction = coreSystemInstruction
+    private val primaryHealthModel by lazy {
+        getOrCreateModel(
+            modelName = MODEL_PRIMARY,
+            level = ThinkingLevel.LOW,
+            systemInstructionText = buildSystemInstructionText(
+                assistantName = DEFAULT_ASSISTANT_NAME,
+                userPreferredName = "",
+                personaPrompt = "",
+                speakingStyle = "warm",
+                languageMode = "auto",
+            ),
         )
-
-    private val primaryModel by lazy {
-        createModel(modelName = MODEL_PRIMARY, level = ThinkingLevel.LOW)
     }
 
-    private val fallbackModel by lazy {
-        createModel(modelName = MODEL_FALLBACK, level = ThinkingLevel.MINIMAL)
+    private val fallbackHealthModel by lazy {
+        getOrCreateModel(
+            modelName = MODEL_FALLBACK,
+            level = ThinkingLevel.MINIMAL,
+            systemInstructionText = buildSystemInstructionText(
+                assistantName = DEFAULT_ASSISTANT_NAME,
+                userPreferredName = "",
+                personaPrompt = "",
+                speakingStyle = "warm",
+                languageMode = "auto",
+            ),
+        )
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -95,11 +154,11 @@ class AiRepository {
 
     suspend fun testConnection(modelName: String = MODEL_PRIMARY): GeminiHealthResult {
         val startMs = System.currentTimeMillis()
-        val targetModel = if (modelName == MODEL_FALLBACK) fallbackModel else primaryModel
+        val targetModel = if (modelName == MODEL_FALLBACK) fallbackHealthModel else primaryHealthModel
         val targetName = if (modelName == MODEL_FALLBACK) MODEL_FALLBACK else MODEL_PRIMARY
         return try {
             val response = withTimeout(15_000L) {
-                targetModel.generateContent("Reply with 'Aaiyra neural link verified' in 5 words or fewer.")
+                targetModel.generateContent("Reply with 'Neural link verified' in 5 words or fewer.")
             }
             val latency = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
             val text = response.text.orEmpty().trim()
@@ -139,24 +198,19 @@ class AiRepository {
         speakingStyle: String,
         languageMode: String,
         preferredModel: String,
+        assistantName: String = DEFAULT_ASSISTANT_NAME,
+        userPreferredName: String = "",
     ): Flow<AiStreamChunk> = flow {
         val startMs = System.currentTimeMillis()
-        val languageDirective = when (languageMode) {
-            "urdu" -> "Respond in natural Urdu script."
-            "roman_urdu" -> "Respond in natural Roman Urdu."
-            "english" -> "Respond in natural English."
-            else -> "Match the user's language seamlessly (English, Urdu, or Roman Urdu)."
-        }
-        val styleDirective = "Speaking tone: $speakingStyle. $languageDirective"
-        val combinedInstruction = if (personaPrompt.isNotBlank()) {
-            "$personaPrompt $styleDirective"
-        } else {
-            styleDirective
-        }
+        val systemText = buildSystemInstructionText(
+            assistantName = assistantName,
+            userPreferredName = userPreferredName,
+            personaPrompt = personaPrompt,
+            speakingStyle = speakingStyle,
+            languageMode = languageMode,
+        )
 
         val chatHistory = buildList {
-            add(content("user") { text("Voice & persona setting: $combinedInstruction") })
-            add(content("model") { text("Understood. I will respond naturally in that tone and language.") })
             historyMessages.takeLast(12).forEach { msg ->
                 val role = if (msg.sender == "user") "user" else "model"
                 if (msg.text.isNotBlank()) {
@@ -166,7 +220,11 @@ class AiRepository {
         }
 
         val useLiteFirst = preferredModel == MODEL_FALLBACK
-        val firstModel = if (useLiteFirst) fallbackModel else primaryModel
+        val firstModel = if (useLiteFirst) {
+            getOrCreateModel(MODEL_FALLBACK, ThinkingLevel.MINIMAL, systemText)
+        } else {
+            getOrCreateModel(MODEL_PRIMARY, ThinkingLevel.LOW, systemText)
+        }
         val firstModelName = if (useLiteFirst) MODEL_FALLBACK else MODEL_PRIMARY
 
         try {
@@ -204,6 +262,7 @@ class AiRepository {
             Log.w(TAG, "Primary model hit transient failure; falling back to $MODEL_FALLBACK", e)
         }
 
+        val fallbackModel = getOrCreateModel(MODEL_FALLBACK, ThinkingLevel.MINIMAL, systemText)
         val fallbackText = streamFromModel(
             model = fallbackModel,
             modelName = MODEL_FALLBACK,

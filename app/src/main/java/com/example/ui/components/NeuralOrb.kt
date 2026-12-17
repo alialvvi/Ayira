@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.example.model.DEFAULT_ASSISTANT_NAME
 import com.example.model.VoiceOrbPhase
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanPulse
@@ -63,6 +64,7 @@ fun NeuralOrb(
     audioLevel: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    assistantName: String = DEFAULT_ASSISTANT_NAME,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "orb_pulse")
     val rotationAngle by infiniteTransition.animateFloat(
@@ -112,11 +114,12 @@ fun NeuralOrb(
         label = "orb_secondary_color",
     )
 
+    val activeAssistant = assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }
     val actionDescription = when (phase) {
-        VoiceOrbPhase.IDLE -> "Tap to speak with Aaiyra"
+        VoiceOrbPhase.IDLE -> "Tap to speak with $activeAssistant"
         VoiceOrbPhase.LISTENING -> "Listening, tap to stop"
-        VoiceOrbPhase.THINKING -> "Aaiyra is thinking, tap to cancel"
-        VoiceOrbPhase.SPEAKING -> "Aaiyra is speaking, tap to interrupt"
+        VoiceOrbPhase.THINKING -> "$activeAssistant is thinking, tap to cancel"
+        VoiceOrbPhase.SPEAKING -> "$activeAssistant is speaking, tap to interrupt"
         VoiceOrbPhase.ERROR -> "Tap to retry voice session"
     }
 

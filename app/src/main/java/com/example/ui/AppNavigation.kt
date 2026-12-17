@@ -165,6 +165,8 @@ private fun AaiyraAssistantShell() {
     val ownerConfigState by viewModel.ownerConfigState.collectAsStateWithLifecycle()
     val geminiHealth by viewModel.geminiHealth.collectAsStateWithLifecycle()
     val testingGemini by viewModel.testingGemini.collectAsStateWithLifecycle()
+    val greetingPreview by viewModel.greetingPreview.collectAsStateWithLifecycle()
+    val currentVoiceSettings = (voiceSettingsState as? com.example.model.UiState.Success)?.data
 
     BoxWithConstraints(
         modifier = Modifier
@@ -265,6 +267,8 @@ private fun AaiyraAssistantShell() {
                                 sessionsState = sessionsState,
                                 messagesState = messagesState,
                                 activeSessionId = activeSessionId,
+                                assistantName = currentVoiceSettings?.effectiveAssistantName() ?: com.example.model.DEFAULT_ASSISTANT_NAME,
+                                userPreferredName = currentVoiceSettings?.effectiveUserName().orEmpty(),
                                 onSelectSession = viewModel::selectSession,
                                 onNewSession = { viewModel.startNewSession("chat") },
                                 onDeleteSession = viewModel::deleteSession,
@@ -294,7 +298,11 @@ private fun AaiyraAssistantShell() {
                                 voiceSettingsState = voiceSettingsState,
                                 wakeServiceActive = wakeServiceActive,
                                 wakeHeardPreview = wakeHeardPreview,
+                                greetingPreview = greetingPreview,
                                 onSaveSettings = viewModel::saveVoiceSettings,
+                                onPreviewGreeting = { draft ->
+                                    viewModel.previewPersonalizedGreeting(draft)
+                                },
                             )
                         }
                     }

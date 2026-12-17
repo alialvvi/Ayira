@@ -10,13 +10,19 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.model.DEFAULT_ASSISTANT_NAME
+import com.example.model.DEFAULT_WAKE_PHRASE
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "voice_settings")
 data class VoiceSettingsEntity(
     @PrimaryKey val id: String = "default",
+    val assistantName: String = DEFAULT_ASSISTANT_NAME,
+    val userPreferredName: String = "",
     val wakeWordEnabled: Boolean = false,
-    val wakePhrase: String = "Hey Aaiyra",
+    val wakePhrase: String = DEFAULT_WAKE_PHRASE,
     val autoListenLoop: Boolean = true,
     val voiceSpeed: Double = 1.0,
     val voicePitch: Double = 1.08,
@@ -115,7 +121,7 @@ interface AuditLogDao {
         MessageEntity::class,
         AuditLogEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AaiyraDatabase : RoomDatabase() {
@@ -128,13 +134,27 @@ abstract class AaiyraDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AaiyraDatabase? = null
 
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE voice_settings ADD COLUMN assistantName TEXT NOT NULL DEFAULT 'Aaiyra'"
+                )
+                db.execSQL(
+                    "ALTER TABLE voice_settings ADD COLUMN userPreferredName TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AaiyraDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AaiyraDatabase::class.java,
                     "aaiyra_local_db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

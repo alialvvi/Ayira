@@ -49,12 +49,17 @@ class VoiceEngine(context: Context) {
     private var onErrorCallback: ((String) -> Unit)? = null
     private var onSpeechCompletedCallback: (() -> Unit)? = null
     private var activeUtteranceCount = 0
+    private var pendingUtteranceOnReady: String? = null
 
     init {
         textToSpeech = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true
                 applyVoiceConfiguration()
+                pendingUtteranceOnReady?.let { queued ->
+                    pendingUtteranceOnReady = null
+                    enqueueSpeechSentence(queued, flushExisting = true)
+                }
                 textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         _isSpeaking.value = true
@@ -253,7 +258,13 @@ class VoiceEngine(context: Context) {
             .replace("#", "")
             .replace("`", "")
             .trim()
-        if (clean.isEmpty() || !ttsReady) return
+        if (clean.isEmpty()) return
+        if (!ttsReady) {
+            if (flushExisting) {
+                pendingUtteranceOnReady = clean
+            }
+            return
+        }
 
         mainHandler.post {
             if (flushExisting) {

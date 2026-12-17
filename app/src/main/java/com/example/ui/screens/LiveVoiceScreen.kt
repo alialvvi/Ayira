@@ -67,10 +67,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.model.AssistantMessage
+import com.example.model.DEFAULT_ASSISTANT_NAME
 import com.example.model.PendingNativeAction
 import com.example.model.UiState
 import com.example.model.VoiceOrbPhase
 import com.example.model.VoiceSettings
+import com.example.model.buildPersonalizedGreeting
 import com.example.ui.components.NeuralOrb
 import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.CoralAlert
@@ -139,6 +141,8 @@ fun LiveVoiceScreen(
     }
 
     val settings = (voiceSettingsState as? UiState.Success)?.data
+    val assistantName = settings?.effectiveAssistantName() ?: DEFAULT_ASSISTANT_NAME
+    val userPreferredName = settings?.effectiveUserName().orEmpty()
     val messages = (messagesState as? UiState.Success)?.data.orEmpty()
     val latestTurns = messages.takeLast(4)
 
@@ -183,12 +187,14 @@ fun LiveVoiceScreen(
             ) {
                 Column {
                     Text(
-                        text = "AAIYRA LIVE",
+                        text = "${assistantName.uppercase()} LIVE",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.testTag("live_header_title"),
                     )
+                    val userTag = if (userPreferredName.isNotEmpty()) " · Calling you $userPreferredName" else ""
                     Text(
-                        text = "${settings?.preferredModel ?: "gemini-4-hydrogen"} · ${settings?.languageMode?.uppercase() ?: "AUTO"}",
+                        text = "${settings?.preferredModel ?: "gemini-4-hydrogen"} · ${settings?.languageMode?.uppercase() ?: "AUTO"}$userTag",
                         style = MaterialTheme.typography.labelSmall,
                         color = CyanPulse,
                     )
@@ -369,6 +375,7 @@ fun LiveVoiceScreen(
                     phase = orbPhase,
                     audioLevel = audioLevel,
                     onClick = launchVoiceWithPermission,
+                    assistantName = assistantName,
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -401,7 +408,7 @@ fun LiveVoiceScreen(
                                     Spacer(modifier = Modifier.height(10.dp))
                                 }
                                 Text(
-                                    text = "AAIYRA STREAMING",
+                                    text = "${assistantName.uppercase()} STREAMING",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = CyanPulse,
                                 )
@@ -422,15 +429,22 @@ fun LiveVoiceScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         latestTurns.forEach { msg ->
-                            val isAaiyra = msg.sender == "aaiyra"
+                            val isAssistant = msg.sender == "aaiyra"
+                            val speakerLabel = if (isAssistant) {
+                                assistantName.uppercase()
+                            } else if (userPreferredName.isNotEmpty()) {
+                                userPreferredName.uppercase()
+                            } else {
+                                "YOU"
+                            }
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (isAaiyra) ObsidianSurface else ObsidianSurfaceElevated,
+                                color = if (isAssistant) ObsidianSurface else ObsidianSurfaceElevated,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .border(
                                         1.dp,
-                                        if (isAaiyra) CyanPulse.copy(alpha = 0.28f) else ObsidianBorder,
+                                        if (isAssistant) CyanPulse.copy(alpha = 0.28f) else ObsidianBorder,
                                         RoundedCornerShape(16.dp),
                                     ),
                             ) {
@@ -440,11 +454,11 @@ fun LiveVoiceScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
                                         Text(
-                                            text = if (isAaiyra) "AAIYRA" else "YOU",
+                                            text = speakerLabel,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (isAaiyra) CyanPulse else VioletAurora,
+                                            color = if (isAssistant) CyanPulse else VioletAurora,
                                         )
-                                        if (isAaiyra && msg.latencyMs > 0L) {
+                                        if (isAssistant && msg.latencyMs > 0L) {
                                             Text(
                                                 text = "${msg.modelUsed ?: "gemini"} · ${msg.latencyMs}ms",
                                                 style = MaterialTheme.typography.labelSmall,
@@ -481,11 +495,22 @@ fun LiveVoiceScreen(
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = "Tap the orb to speak in English, Urdu, or Roman Urdu, or try \"Open YouTube\" or \"WhatsApp hello\".",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = buildPersonalizedGreeting(
+                                        assistantName = assistantName,
+                                        userPreferredName = userPreferredName,
+                                        languageMode = settings?.languageMode ?: "auto",
+                                    ),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = "Speak in English, Urdu, or Roman Urdu, or try \"Open YouTube\" or \"WhatsApp hello\".",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -534,7 +559,7 @@ fun LiveVoiceScreen(
                 OutlinedTextField(
                     value = textDraft,
                     onValueChange = { textDraft = it },
-                    placeholder = { Text("Ask Aaiyra or give a command...") },
+                    placeholder = { Text("Ask $assistantName or give a command...") },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(

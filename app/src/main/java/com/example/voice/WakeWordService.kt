@@ -161,7 +161,12 @@ class WakeWordService : Service() {
 
         val lower = clean.lowercase(Locale.ROOT)
         val configuredPhrase = VoiceSessionBridge.wakePhrase.value.lowercase(Locale.ROOT)
-        val wakeCandidates = listOf(configuredPhrase, "hey aaiyra", "aaiyra", "hey ghost").distinct()
+        val assistantLower = VoiceSessionBridge.assistantName.value.lowercase(Locale.ROOT)
+        val wakeCandidates = listOf(
+            configuredPhrase,
+            "hey $assistantLower",
+            assistantLower,
+        ).distinct()
         val matched = wakeCandidates.firstOrNull { candidate ->
             candidate.isNotBlank() && lower.contains(candidate)
         }
@@ -206,10 +211,12 @@ class WakeWordService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val activeAssistant = VoiceSessionBridge.assistantName.value
+        val activeWake = VoiceSessionBridge.wakePhrase.value
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(getString(R.string.wake_word_notification_title))
-            .setContentText(getString(R.string.wake_word_notification_body))
+            .setContentTitle("$activeAssistant is listening for wake phrase")
+            .setContentText("Say \"$activeWake\" to start real-time voice.")
             .setOngoing(true)
             .setContentIntent(openPending)
             .addAction(0, "Pause", stopPending)

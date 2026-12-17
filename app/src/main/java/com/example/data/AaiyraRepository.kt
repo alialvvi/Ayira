@@ -9,13 +9,14 @@ import com.example.data.local.VoiceSettingsEntity
 import com.example.model.AssistantMessage
 import com.example.model.AssistantSession
 import com.example.model.AuditLog
+import com.example.model.DEFAULT_ASSISTANT_NAME
+import com.example.model.DEFAULT_WAKE_PHRASE
 import com.example.model.OwnerConfig
 import com.example.model.UserProfile
 import com.example.model.VoiceSettings
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.util.Date
 import java.util.UUID
@@ -41,17 +42,21 @@ class AaiyraRepository(
         }
     }
 
-    fun observeUserProfile(): Flow<UserProfile?> = flowOf(
+    fun observeUserProfile(): Flow<UserProfile?> = observeVoiceSettings().map { settings ->
         UserProfile(
             id = LOCAL_PROFILE_ID,
             userId = LOCAL_PROFILE_ID,
-            displayName = "Aaiyra Assistant",
-            email = "Direct Local Mode",
+            displayName = "${settings.effectiveAssistantName()} Assistant",
+            email = if (settings.effectiveUserName().isNotEmpty()) {
+                "Personalized for ${settings.effectiveUserName()}"
+            } else {
+                "Direct Local Mode"
+            },
             role = "member",
             accountStatus = "active",
             sessionVersion = 1L,
         )
-    )
+    }
 
     fun observeVoiceSettings(): Flow<VoiceSettings> =
         database.voiceSettingsDao().observeDefaultSettings().map { entity ->
@@ -61,6 +66,8 @@ class AaiyraRepository(
                 VoiceSettings(
                     id = entity.id,
                     userId = LOCAL_PROFILE_ID,
+                    assistantName = entity.assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME },
+                    userPreferredName = entity.userPreferredName.trim(),
                     wakeWordEnabled = entity.wakeWordEnabled,
                     wakePhrase = entity.wakePhrase,
                     autoListenLoop = entity.autoListenLoop,
@@ -78,7 +85,9 @@ class AaiyraRepository(
 
     suspend fun updateVoiceSettings(settings: VoiceSettings): Result<Unit> {
         return try {
-            val wakePhrase = settings.wakePhrase.trim().ifBlank { "Hey Aaiyra" }.take(40)
+            val assistantName = settings.assistantName.trim().ifBlank { DEFAULT_ASSISTANT_NAME }.take(32)
+            val userPreferredName = settings.userPreferredName.trim().take(32)
+            val wakePhrase = settings.wakePhrase.trim().ifBlank { DEFAULT_WAKE_PHRASE }.take(40)
             require(wakePhrase.length >= 2) { "Wake phrase must be at least 2 characters." }
             val speed = settings.voiceSpeed.coerceIn(0.5, 2.0)
             val pitch = settings.voicePitch.coerceIn(0.5, 2.0)
@@ -100,6 +109,8 @@ class AaiyraRepository(
             database.voiceSettingsDao().upsertSettings(
                 VoiceSettingsEntity(
                     id = "default",
+                    assistantName = assistantName,
+                    userPreferredName = userPreferredName,
                     wakeWordEnabled = settings.wakeWordEnabled,
                     wakePhrase = wakePhrase,
                     autoListenLoop = settings.autoListenLoop,

@@ -11,6 +11,7 @@ import com.example.data.LOCAL_PROFILE_ID
 import com.example.model.AssistantMessage
 import com.example.model.AssistantSession
 import com.example.model.AuditLog
+import com.example.model.DEFAULT_ASSISTANT_NAME
 import com.example.model.GeminiHealthResult
 import com.example.model.OwnerConfig
 import com.example.model.PendingNativeAction
@@ -18,6 +19,7 @@ import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.model.VoiceOrbPhase
 import com.example.model.VoiceSettings
+import com.example.model.buildPersonalizedGreeting
 import com.example.voice.NetworkMonitor
 import com.example.voice.VoiceEngine
 import com.example.voice.VoiceSessionBridge
@@ -69,6 +71,9 @@ class AaiyraViewModel(
     private val _testingGemini = MutableStateFlow(false)
     val testingGemini: StateFlow<Boolean> = _testingGemini.asStateFlow()
 
+    private val _greetingPreview = MutableStateFlow<String?>(null)
+    val greetingPreview: StateFlow<String?> = _greetingPreview.asStateFlow()
+
     val isListening: StateFlow<Boolean> = voiceEngine.isListening
     val isSpeaking: StateFlow<Boolean> = voiceEngine.isSpeaking
     val audioLevel: StateFlow<Float> = voiceEngine.audioLevel
@@ -95,6 +100,7 @@ class AaiyraViewModel(
                 language = settings.languageMode,
             )
             VoiceSessionBridge.updateWakePhrase(settings.wakePhrase)
+            VoiceSessionBridge.updateAssistantName(settings.effectiveAssistantName())
             UiState.Success(settings)
         }
         .catch { emit(unwrapError(it, "Failed to load voice settings")) }
@@ -236,13 +242,18 @@ class AaiyraViewModel(
         _pendingAction.value = null
     }
 
+    private fun currentAssistantName(): String =
+        (voiceSettingsState.value as? UiState.Success)?.data?.effectiveAssistantName()
+            ?: DEFAULT_ASSISTANT_NAME
+
     fun sendPrompt(rawPrompt: String, voiceInput: Boolean) {
         val prompt = rawPrompt.trim()
         if (prompt.isEmpty()) return
+        val activeAssistantName = currentAssistantName()
 
         if (!isOnline.value) {
             _orbPhase.value = VoiceOrbPhase.ERROR
-            _statusBanner.value = "You are offline. Aaiyra will reconnect automatically when internet returns."
+            _statusBanner.value = "You are offline. $activeAssistantName will reconnect automatically when internet returns."
             return
         }
 
@@ -301,6 +312,8 @@ class AaiyraViewModel(
                     speakingStyle = settings.speakingStyle,
                     languageMode = settings.languageMode,
                     preferredModel = settings.preferredModel,
+                    assistantName = settings.effectiveAssistantName(),
+                    userPreferredName = settings.effectiveUserName(),
                 ).collect { chunk ->
                     _streamingReply.value = chunk.accumulatedText
                     modelUsed = chunk.modelUsed
@@ -364,7 +377,7 @@ class AaiyraViewModel(
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Gemini streaming timed out", e)
                 _orbPhase.value = VoiceOrbPhase.ERROR
-                _statusBanner.value = "Aaiyra timed out waiting for Gemini. Please try again."
+                _statusBanner.value = "$activeAssistantName timed out waiting for Gemini. Please try again."
                 repository.recordAuditLog("AI Timeout", e.message ?: "Timed out", "warning")
             } catch (e: CancellationException) {
                 throw e
@@ -409,10 +422,33 @@ class AaiyraViewModel(
         if (!isOwner) return
     }
 
+    fun previewPersonalizedGreeting(overrideSettings: VoiceSettings? = null) {
+        val settings = overrideSettings
+            ?: (voiceSettingsState.value as? UiState.Success)?.data
+            ?: VoiceSettings(userId = LOCAL_PROFILE_ID)
+        voiceEngine.updateVoiceParams(
+            speed = settings.voiceSpeed.toFloat(),
+            pitch = settings.voicePitch.toFloat(),
+            profile = settings.voiceProfile,
+            style = settings.speakingStyle,
+            language = settings.languageMode,
+        )
+        val greeting = buildPersonalizedGreeting(
+            assistantName = settings.effectiveAssistantName(),
+            userPreferredName = settings.effectiveUserName(),
+            languageMode = settings.languageMode,
+        )
+        _greetingPreview.value = greeting
+        _orbPhase.value = VoiceOrbPhase.SPEAKING
+        voiceEngine.enqueueSpeechSentence(greeting, flushExisting = true)
+    }
+
     fun saveVoiceSettings(updated: VoiceSettings) {
         viewModelScope.launch {
             repository.updateVoiceSettings(updated)
                 .onSuccess {
+                    val savedAssistantName = updated.effectiveAssistantName()
+                    val savedUserName = updated.effectiveUserName()
                     voiceEngine.updateVoiceParams(
                         speed = updated.voiceSpeed.toFloat(),
                         pitch = updated.voicePitch.toFloat(),
@@ -421,10 +457,21 @@ class AaiyraViewModel(
                         language = updated.languageMode,
                     )
                     VoiceSessionBridge.updateWakePhrase(updated.wakePhrase)
-                    _statusBanner.value = "Voice settings saved locally."
+                    VoiceSessionBridge.updateAssistantName(savedAssistantName)
+                    val greeting = buildPersonalizedGreeting(
+                        assistantName = savedAssistantName,
+                        userPreferredName = savedUserName,
+                        languageMode = updated.languageMode,
+                    )
+                    _greetingPreview.value = greeting
+                    _statusBanner.value = if (savedUserName.isNotEmpty()) {
+                        "Saved! $savedAssistantName is now personalized for $savedUserName."
+                    } else {
+                        "Saved! Identity updated to $savedAssistantName."
+                    }
                     repository.recordAuditLog(
-                        action = "Voice Settings Updated",
-                        detail = "Model: ${updated.preferredModel}, Voice: ${updated.voiceProfile}, Lang: ${updated.languageMode}",
+                        action = "Identity & Voice Updated",
+                        detail = "Assistant: $savedAssistantName, User: ${savedUserName.ifEmpty { "Default" }}, Wake: ${updated.wakePhrase}, Model: ${updated.preferredModel}",
                         status = "success",
                     )
                 }
