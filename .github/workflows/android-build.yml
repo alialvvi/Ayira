@@ -31,7 +31,14 @@ jobs:
           java-version: "17"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          packages: >-
+            platform-tools
+            platforms;android-36.1
+            platforms;android-36
+            build-tools;36.0.0
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
@@ -76,7 +83,13 @@ jobs:
             echo "Production signing secrets not configured; skipping signed release APK."
           fi
 
-      - name: Run Gradle Validation & Unit Tests
+      - name: Run Gradle Clean
+        run: ./gradlew clean --stacktrace
+
+      - name: Run Kotlin Compilation
+        run: ./gradlew :app:compileDebugKotlin --stacktrace
+
+      - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build Debug TEST APK
@@ -133,7 +146,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: aaiyra-assistant-artifacts
+          name: AAIYRA_ANDROID_APK
           path: APK_DOWNLOAD/
           if-no-files-found: error
 
@@ -143,6 +156,7 @@ jobs:
         with:
           name: aaiyra-build-failure-logs
           path: |
+            build/reports/
             app/build/reports/
             app/build/test-results/
           if-no-files-found: ignore
@@ -156,14 +170,14 @@ jobs:
           generate_release_notes: true
           body: |
             ## Aaiyra AI Assistant
-            - Real-time Gemini voice streaming (`gemini-4-hydrogen` + `gemini-3.5-flash-lite` failover)
-            - Hands-free wake-word foreground listener service ("Hey Aaiyra")
-            - Google Sign-In via Jetpack Credential Manager + Zero-Trust Firestore sync
-            - Super Owner Dashboard governance & audit trail
+            - Direct Assistant launch with persistent local Room conversation memory
+            - Real-time Gemini streaming (`gemini-4-hydrogen` + `gemini-3.5-flash-lite` failover) via Firebase AI Logic & App Check
+            - English, Urdu (`ur-PK`), and Roman Urdu expressive female voice + hands-free wake-word listener service ("Hey Aaiyra")
+            - Floating companion overlay, confirmed native Android actions, Permissions Center, and network reconnection monitor
 
             ### Installation
-            1. Download `AAIYRA_ASSISTANT_RELEASE.apk` (or `AAIYRA_ASSISTANT_TEST.apk` from workflow artifacts for debug testing).
-            2. On Android, enable **Install unknown apps** for your browser/file manager if prompted.
+            1. Download `AAIYRA_ASSISTANT_RELEASE.apk` (or `AAIYRA_ASSISTANT_TEST.apk` from the `AAIYRA_ANDROID_APK` workflow artifact for debug testing).
+            2. On Android, enable **Install unknown apps** for your browser or file manager if prompted.
             3. Open the APK and tap **Install**.
           files: |
             APK_DOWNLOAD/AAIYRA_ASSISTANT_RELEASE.apk

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.actions.NativeActionExecutor
 import com.example.data.AaiyraRepository
 import com.example.data.AiRepository
+import com.example.data.LOCAL_PROFILE_ID
 import com.example.model.AssistantMessage
 import com.example.model.AssistantSession
 import com.example.model.AuditLog
@@ -20,9 +21,6 @@ import com.example.model.VoiceSettings
 import com.example.voice.NetworkMonitor
 import com.example.voice.VoiceEngine
 import com.example.voice.VoiceSessionBridge
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -37,7 +35,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 private const val TAG = "AaiyraViewModel"
 private const val STOP_TIMEOUT_MS = 5000L
@@ -48,8 +45,7 @@ class AaiyraViewModel(
     private val aiRepository: AiRepository,
     private val voiceEngine: VoiceEngine,
     private val networkMonitor: NetworkMonitor,
-    private val currentUserId: String,
-    val isOwner: Boolean,
+    val isOwner: Boolean = false,
 ) : ViewModel() {
 
     private val _activeSessionId = MutableStateFlow<String?>(null)
@@ -81,21 +77,15 @@ class AaiyraViewModel(
     val wakeServiceActive: StateFlow<Boolean> = VoiceSessionBridge.wakeServiceActive
     val wakeHeardPreview: StateFlow<String> = VoiceSessionBridge.wakeHeardText
 
-    val profileState: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile(currentUserId)
+    val profileState: StateFlow<UiState<UserProfile?>> = repository.observeUserProfile()
         .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
-        .catch { emit(unwrapFirestoreError(it, "Failed to observe user profile")) }
+        .catch { emit(unwrapError(it, "Failed to load local assistant profile")) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
-    val allUsersState: StateFlow<UiState<List<UserProfile>>> = if (isOwner) {
-        repository.observeAllUsers()
-            .map<List<UserProfile>, UiState<List<UserProfile>>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to observe user directory")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
-    } else {
+    val allUsersState: StateFlow<UiState<List<UserProfile>>> =
         MutableStateFlow<UiState<List<UserProfile>>>(UiState.Success(emptyList())).asStateFlow()
-    }
 
-    val voiceSettingsState: StateFlow<UiState<VoiceSettings>> = repository.observeVoiceSettings(currentUserId)
+    val voiceSettingsState: StateFlow<UiState<VoiceSettings>> = repository.observeVoiceSettings()
         .map<VoiceSettings, UiState<VoiceSettings>> { settings ->
             voiceEngine.updateVoiceParams(
                 speed = settings.voiceSpeed.toFloat(),
@@ -107,17 +97,17 @@ class AaiyraViewModel(
             VoiceSessionBridge.updateWakePhrase(settings.wakePhrase)
             UiState.Success(settings)
         }
-        .catch { emit(unwrapFirestoreError(it, "Failed to load voice settings")) }
+        .catch { emit(unwrapError(it, "Failed to load voice settings")) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
-    val sessionsState: StateFlow<UiState<List<AssistantSession>>> = repository.observeSessions(currentUserId)
+    val sessionsState: StateFlow<UiState<List<AssistantSession>>> = repository.observeSessions()
         .map<List<AssistantSession>, UiState<List<AssistantSession>>> { sessions ->
             if (_activeSessionId.value == null && sessions.isNotEmpty()) {
                 _activeSessionId.value = sessions.first().id
             }
             UiState.Success(sessions)
         }
-        .catch { emit(unwrapFirestoreError(it, "Failed to load sessions")) }
+        .catch { emit(unwrapError(it, "Failed to load sessions")) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
     val messagesState: StateFlow<UiState<List<AssistantMessage>>> = _activeSessionId
@@ -125,35 +115,27 @@ class AaiyraViewModel(
             if (sessionId.isNullOrBlank()) {
                 flowOf<UiState<List<AssistantMessage>>>(UiState.Success(emptyList()))
             } else {
-                repository.observeMessages(currentUserId, sessionId)
+                repository.observeMessages(sessionId)
                     .map<List<AssistantMessage>, UiState<List<AssistantMessage>>> { UiState.Success(it) }
-                    .catch { emit(unwrapFirestoreError(it, "Failed to load messages")) }
+                    .catch { emit(unwrapError(it, "Failed to load messages")) }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
-    val auditLogsState: StateFlow<UiState<List<AuditLog>>> = repository.observeAuditLogs(currentUserId)
+    val auditLogsState: StateFlow<UiState<List<AuditLog>>> = repository.observeAuditLogs()
         .map<List<AuditLog>, UiState<List<AuditLog>>> { UiState.Success(it) }
-        .catch { emit(unwrapFirestoreError(it, "Failed to load audit logs")) }
+        .catch { emit(unwrapError(it, "Failed to load activity logs")) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
 
-    val ownerConfigState: StateFlow<UiState<OwnerConfig>> = if (isOwner) {
-        repository.observeOwnerConfig()
-            .map<OwnerConfig, UiState<OwnerConfig>> { UiState.Success(it) }
-            .catch { emit(unwrapFirestoreError(it, "Failed to load owner config")) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
-    } else {
-        MutableStateFlow<UiState<OwnerConfig>>(UiState.Success(OwnerConfig())).asStateFlow()
-    }
+    val ownerConfigState: StateFlow<UiState<OwnerConfig>> =
+        MutableStateFlow<UiState<OwnerConfig>>(UiState.Success(repository.defaultOwnerConfig())).asStateFlow()
 
     private var activeInferenceJob: Job? = null
 
     init {
         viewModelScope.launch {
-            Firebase.auth.currentUser?.let { user ->
-                repository.ensureUserProfileAndDefaults(user)
-                    .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Profile sync failed" }
-            }
+            repository.ensureLocalDefaults()
+                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Settings initialization failed" }
         }
 
         viewModelScope.launch {
@@ -189,7 +171,7 @@ class AaiyraViewModel(
     fun startNewSession(mode: String = "voice") {
         viewModelScope.launch {
             val title = if (mode == "voice") "Live Voice Session" else "New Chat"
-            repository.createSession(currentUserId, title, mode)
+            repository.createSession(title, mode)
                 .onSuccess { newId -> _activeSessionId.value = newId }
                 .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Could not create session" }
         }
@@ -197,7 +179,7 @@ class AaiyraViewModel(
 
     fun deleteSession(sessionId: String) {
         viewModelScope.launch {
-            repository.deleteSession(currentUserId, sessionId)
+            repository.deleteSession(sessionId)
                 .onSuccess {
                     if (_activeSessionId.value == sessionId) {
                         _activeSessionId.value = null
@@ -239,13 +221,13 @@ class AaiyraViewModel(
             .onSuccess { msg ->
                 _statusBanner.value = msg
                 viewModelScope.launch {
-                    repository.recordAuditLog(currentUserId, "Native Action Executed", msg, "success")
+                    repository.recordAuditLog("Native Action Executed", msg, "success")
                 }
             }
             .onFailure { e ->
                 _statusBanner.value = e.localizedMessage ?: "Could not execute action"
                 viewModelScope.launch {
-                    repository.recordAuditLog(currentUserId, "Native Action Failed", e.localizedMessage ?: "Error", "warning")
+                    repository.recordAuditLog("Native Action Failed", e.localizedMessage ?: "Error", "warning")
                 }
             }
     }
@@ -261,11 +243,6 @@ class AaiyraViewModel(
         if (!isOnline.value) {
             _orbPhase.value = VoiceOrbPhase.ERROR
             _statusBanner.value = "You are offline. Aaiyra will reconnect automatically when internet returns."
-            return
-        }
-
-        // Check Owner Voice Commands when authorized
-        if (isOwner && handleOwnerVoiceCommand(prompt, voiceInput)) {
             return
         }
 
@@ -289,7 +266,7 @@ class AaiyraViewModel(
             try {
                 val sessionMode = if (voiceInput) "voice" else "chat"
                 val sessionId = _activeSessionId.value ?: run {
-                    val created = repository.createSession(currentUserId, prompt.take(48), sessionMode)
+                    val created = repository.createSession(prompt.take(48), sessionMode)
                     created.getOrElse { err ->
                         _orbPhase.value = VoiceOrbPhase.ERROR
                         _statusBanner.value = err.localizedMessage ?: "Session error"
@@ -299,7 +276,6 @@ class AaiyraViewModel(
 
                 val currentHistory = (messagesState.value as? UiState.Success)?.data.orEmpty()
                 repository.appendMessage(
-                    userId = currentUserId,
                     sessionId = sessionId,
                     sender = "user",
                     text = prompt,
@@ -310,7 +286,7 @@ class AaiyraViewModel(
                 )
 
                 val settings = (voiceSettingsState.value as? UiState.Success)?.data
-                    ?: VoiceSettings(userId = currentUserId)
+                    ?: VoiceSettings(userId = LOCAL_PROFILE_ID)
 
                 var finalReply = ""
                 var modelUsed = settings.preferredModel
@@ -370,7 +346,6 @@ class AaiyraViewModel(
 
                 if (finalReply.isNotBlank()) {
                     repository.appendMessage(
-                        userId = currentUserId,
                         sessionId = sessionId,
                         sender = "aaiyra",
                         text = finalReply,
@@ -380,7 +355,6 @@ class AaiyraViewModel(
                         sessionMode = sessionMode,
                     )
                     repository.recordAuditLog(
-                        userId = currentUserId,
                         action = if (voiceInput) "Live Voice Turn" else "Chat Turn",
                         detail = "$modelUsed responded in ${latencyMs}ms",
                         status = "success",
@@ -391,41 +365,20 @@ class AaiyraViewModel(
                 Log.e(TAG, "Gemini streaming timed out", e)
                 _orbPhase.value = VoiceOrbPhase.ERROR
                 _statusBanner.value = "Aaiyra timed out waiting for Gemini. Please try again."
-                repository.recordAuditLog(currentUserId, "AI Timeout", e.message ?: "Timed out", "warning")
+                repository.recordAuditLog("AI Timeout", e.message ?: "Timed out", "warning")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini inference failed", e)
                 _orbPhase.value = VoiceOrbPhase.ERROR
                 _statusBanner.value = e.localizedMessage ?: "Failed to reach Gemini AI."
-                repository.recordAuditLog(currentUserId, "AI Failure", e.localizedMessage ?: "Unknown", "error")
+                repository.recordAuditLog("AI Failure", e.localizedMessage ?: "Unknown", "error")
             }
-        }
-    }
-
-    private fun handleOwnerVoiceCommand(prompt: String, voiceInput: Boolean): Boolean {
-        val lower = prompt.lowercase(Locale.ROOT)
-        return when {
-            lower.contains("status report") -> {
-                val userCount = (allUsersState.value as? UiState.Success)?.data?.size ?: 0
-                val config = (ownerConfigState.value as? UiState.Success)?.data ?: OwnerConfig()
-                val summary = "Owner telemetry: $userCount registered users, primary model ${config.defaultPrimaryModel}, maintenance mode is ${if (config.maintenanceMode) "on" else "off"}."
-                _statusBanner.value = summary
-                if (voiceInput) {
-                    _orbPhase.value = VoiceOrbPhase.SPEAKING
-                    voiceEngine.enqueueSpeechSentence(summary, flushExisting = true)
-                }
-                true
-            }
-            lower.contains("test gemini") -> {
-                testGeminiConnection()
-                true
-            }
-            else -> false
         }
     }
 
     fun testGeminiConnection() {
+        // Owner-only action: disabled unless secure backend authorization is verified.
         if (!isOwner) return
         viewModelScope.launch {
             _testingGemini.value = true
@@ -434,7 +387,6 @@ class AaiyraViewModel(
             _geminiHealth.value = result
             _testingGemini.value = false
             repository.recordAuditLog(
-                userId = currentUserId,
                 action = "Gemini Health Test",
                 detail = "${result.modelUsed}: ${result.message} (${result.latencyMs}ms)",
                 status = if (result.healthy) "success" else "error",
@@ -442,44 +394,24 @@ class AaiyraViewModel(
         }
     }
 
-    fun toggleUserSuspension(targetUser: UserProfile) {
-        if (!isOwner || targetUser.userId == currentUserId) return
-        val nextStatus = if (targetUser.accountStatus == "suspended") "active" else "suspended"
-        viewModelScope.launch {
-            repository.updateUserAccountStatus(targetUser.userId, nextStatus)
-                .onSuccess {
-                    _statusBanner.value = "${targetUser.displayName} is now $nextStatus."
-                    repository.recordAuditLog(
-                        currentUserId,
-                        "Owner Account Action",
-                        "Set ${targetUser.email} status to $nextStatus",
-                        "security",
-                    )
-                }
-                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Account update failed" }
-        }
+    fun toggleUserSuspension(@Suppress("UNUSED_PARAMETER") targetUser: UserProfile) {
+        // Disabled unless secure backend Owner authorization is verified.
+        if (!isOwner) return
     }
 
-    fun revokeUserSession(targetUser: UserProfile) {
+    fun revokeUserSession(@Suppress("UNUSED_PARAMETER") targetUser: UserProfile) {
+        // Disabled unless secure backend Owner authorization is verified.
         if (!isOwner) return
-        viewModelScope.launch {
-            repository.revokeUserSession(targetUser.userId)
-                .onSuccess {
-                    _statusBanner.value = "Revoked active sessions for ${targetUser.email}."
-                    repository.recordAuditLog(
-                        currentUserId,
-                        "Session Revocation",
-                        "Incremented sessionVersion for ${targetUser.email}",
-                        "security",
-                    )
-                }
-                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Session revocation failed" }
-        }
+    }
+
+    fun saveOwnerConfig(@Suppress("UNUSED_PARAMETER") updated: OwnerConfig) {
+        // Disabled unless secure backend Owner authorization is verified.
+        if (!isOwner) return
     }
 
     fun saveVoiceSettings(updated: VoiceSettings) {
         viewModelScope.launch {
-            repository.updateVoiceSettings(currentUserId, updated)
+            repository.updateVoiceSettings(updated)
                 .onSuccess {
                     voiceEngine.updateVoiceParams(
                         speed = updated.voiceSpeed.toFloat(),
@@ -489,35 +421,15 @@ class AaiyraViewModel(
                         language = updated.languageMode,
                     )
                     VoiceSessionBridge.updateWakePhrase(updated.wakePhrase)
-                    _statusBanner.value = "Voice settings synced to cloud."
+                    _statusBanner.value = "Voice settings saved locally."
                     repository.recordAuditLog(
-                        currentUserId,
-                        "Voice Settings Updated",
-                        "Model: ${updated.preferredModel}, Voice: ${updated.voiceProfile}, Lang: ${updated.languageMode}",
-                        "success",
+                        action = "Voice Settings Updated",
+                        detail = "Model: ${updated.preferredModel}, Voice: ${updated.voiceProfile}, Lang: ${updated.languageMode}",
+                        status = "success",
                     )
                 }
                 .onFailure { e ->
                     _statusBanner.value = e.localizedMessage ?: "Failed to save settings"
-                }
-        }
-    }
-
-    fun saveOwnerConfig(updated: OwnerConfig) {
-        if (!isOwner) return
-        viewModelScope.launch {
-            repository.saveOwnerConfig(updated)
-                .onSuccess {
-                    _statusBanner.value = "Owner system controls updated."
-                    repository.recordAuditLog(
-                        currentUserId,
-                        "Owner Config Updated",
-                        "Primary: ${updated.defaultPrimaryModel}, Release: ${updated.latestReleaseTag}",
-                        "security",
-                    )
-                }
-                .onFailure { e ->
-                    _statusBanner.value = e.localizedMessage ?: "Owner config save failed"
                 }
         }
     }
@@ -532,14 +444,10 @@ class AaiyraViewModel(
         return -1
     }
 
-    private fun unwrapFirestoreError(error: Throwable, fallbackMsg: String): UiState.Error {
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) throw error
-        val rootError = firestoreError ?: error
-        Log.w(TAG, fallbackMsg, rootError)
-        return UiState.Error(rootError.message ?: fallbackMsg)
+    private fun unwrapError(error: Throwable, fallbackMsg: String): UiState.Error {
+        if (error is CancellationException) throw error
+        Log.w(TAG, fallbackMsg, error)
+        return UiState.Error(error.message ?: fallbackMsg)
     }
 
     override fun onCleared() {

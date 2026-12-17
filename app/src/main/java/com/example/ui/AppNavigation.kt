@@ -1,32 +1,24 @@
 package com.example.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -36,21 +28,13 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,28 +44,19 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.R
-import com.example.auth.AuthScreen
-import com.example.auth.signOutWithCleanup
 import com.example.data.AaiyraRepository
 import com.example.data.AiRepository
-import com.example.data.OWNER_BOOTSTRAP_EMAILS
-import com.example.model.UiState
+import com.example.data.LOCAL_PROFILE_ID
 import com.example.ui.screens.LiveVoiceScreen
 import com.example.ui.screens.OwnerDashboardScreen
 import com.example.ui.screens.SessionsScreen
 import com.example.ui.screens.VoiceSettingsScreen
-import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanPulse
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianVoid
 import com.example.viewmodel.AaiyraViewModel
 import com.example.voice.NetworkMonitor
 import com.example.voice.VoiceEngine
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 const val ROUTE_LIVE_VOICE = "live_voice"
 const val ROUTE_SESSIONS = "sessions"
@@ -97,58 +72,27 @@ private data class NavDestination(
 )
 
 @Composable
-fun AppNavigation(auth: FirebaseAuth = Firebase.auth) {
-    var currentUser by remember { mutableStateOf(auth.currentUser) }
-
-    DisposableEffect(auth) {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
-        }
-        auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
-    }
-
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
-    } else {
-        val uid = user.uid
-        val isBootstrapOwner = user.isEmailVerified &&
-            (user.email?.lowercase() in OWNER_BOOTSTRAP_EMAILS)
-        key(uid) {
-            AuthenticatedAaiyraShell(
-                currentUserId = uid,
-                isOwner = isBootstrapOwner,
-            )
-        }
-    }
+fun AppNavigation() {
+    AaiyraAssistantShell()
 }
 
 @Composable
-private fun AuthenticatedAaiyraShell(
-    currentUserId: String,
-    isOwner: Boolean,
-) {
+private fun AaiyraAssistantShell() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: AaiyraViewModel = viewModel(
-        key = currentUserId,
+        key = LOCAL_PROFILE_ID,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
                 AaiyraViewModel(
-                    repository = AaiyraRepository(db),
+                    repository = AaiyraRepository(app),
                     aiRepository = AiRepository(),
                     voiceEngine = VoiceEngine(app),
                     networkMonitor = NetworkMonitor(app),
-                    currentUserId = currentUserId,
-                    isOwner = isOwner,
+                    isOwner = false,
                 )
             }
         }
@@ -158,7 +102,7 @@ private fun AuthenticatedAaiyraShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ROUTE_LIVE_VOICE
 
-    val destinations = remember(isOwner) {
+    val destinations = remember {
         listOf(
             NavDestination(
                 route = ROUTE_LIVE_VOICE,
@@ -176,9 +120,9 @@ private fun AuthenticatedAaiyraShell(
             ),
             NavDestination(
                 route = ROUTE_OWNER_DASHBOARD,
-                label = if (isOwner) "Owner" else "Status",
-                selectedIcon = Icons.Rounded.AdminPanelSettings,
-                unselectedIcon = Icons.Outlined.AdminPanelSettings,
+                label = "Status",
+                selectedIcon = Icons.Rounded.Shield,
+                unselectedIcon = Icons.Outlined.Shield,
                 testTag = "nav_owner_dashboard",
             ),
             NavDestination(
@@ -221,50 +165,6 @@ private fun AuthenticatedAaiyraShell(
     val ownerConfigState by viewModel.ownerConfigState.collectAsStateWithLifecycle()
     val geminiHealth by viewModel.geminiHealth.collectAsStateWithLifecycle()
     val testingGemini by viewModel.testingGemini.collectAsStateWithLifecycle()
-
-    val currentProfile = (profileState as? UiState.Success)?.data
-    if (currentProfile?.accountStatus == "suspended" && !isOwner) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(ObsidianVoid)
-                .padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Block,
-                    contentDescription = "Account suspended",
-                    tint = CoralAlert,
-                    modifier = Modifier.size(56.dp),
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "Account Suspended",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = CoralAlert,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Access to Aaiyra has been suspended by the workspace Owner.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                Button(
-                    onClick = { signOutWithCleanup(credentialManager, scope) },
-                    colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
-                ) {
-                    Text("Sign Out")
-                }
-            }
-        }
-        return
-    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -391,17 +291,10 @@ private fun AuthenticatedAaiyraShell(
 
                         composable(ROUTE_VOICE_SETTINGS) {
                             VoiceSettingsScreen(
-                                profileState = profileState,
                                 voiceSettingsState = voiceSettingsState,
                                 wakeServiceActive = wakeServiceActive,
                                 wakeHeardPreview = wakeHeardPreview,
                                 onSaveSettings = viewModel::saveVoiceSettings,
-                                onSignOut = {
-                                    signOutWithCleanup(
-                                        credentialManager = credentialManager,
-                                        scope = scope,
-                                    )
-                                },
                             )
                         }
                     }

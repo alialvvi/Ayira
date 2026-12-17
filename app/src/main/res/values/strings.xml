@@ -1,11 +1,9 @@
 <resources>
     <string name="app_name">Aaiyra</string>
     <string name="brand_subtitle">Real-Time Neural Voice Studio</string>
-    <string name="sign_in_google">Sign in with Google</string>
-    <string name="sign_in_description">Connect your Google account to sync Aaiyra live voice sessions, wake-word preferences, and Owner controls.</string>
     <string name="tab_live_voice">Live Voice</string>
     <string name="tab_conversations">Sessions</string>
-    <string name="tab_owner_dashboard">Owner</string>
+    <string name="tab_owner_dashboard">Status</string>
     <string name="tab_voice_settings">Settings</string>
     <string name="wake_word_notification_channel">Aaiyra Wake-Word Listener</string>
     <string name="wake_word_notification_title">Aaiyra is listening for wake phrase</string>

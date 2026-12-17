@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Security
@@ -137,38 +138,40 @@ fun OwnerDashboardScreen(
         systemNotice = ownerConfig.systemNotice
     }
 
-    confirmDialog?.let { dialog ->
-        AlertDialog(
-            onDismissRequest = { confirmDialog = null },
-            title = { Text(dialog.title) },
-            text = { Text(dialog.message) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        when (dialog.type) {
-                            SensitiveOwnerActionType.TOGGLE_SUSPEND -> {
-                                dialog.targetUser?.let(onToggleUserSuspension)
+    if (isOwner) {
+        confirmDialog?.let { dialog ->
+            AlertDialog(
+                onDismissRequest = { confirmDialog = null },
+                title = { Text(dialog.title) },
+                text = { Text(dialog.message) },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            when (dialog.type) {
+                                SensitiveOwnerActionType.TOGGLE_SUSPEND -> {
+                                    dialog.targetUser?.let(onToggleUserSuspension)
+                                }
+                                SensitiveOwnerActionType.REVOKE_SESSION -> {
+                                    dialog.targetUser?.let(onRevokeUserSession)
+                                }
+                                SensitiveOwnerActionType.TOGGLE_MAINTENANCE -> {
+                                    maintenanceMode = !maintenanceMode
+                                }
                             }
-                            SensitiveOwnerActionType.REVOKE_SESSION -> {
-                                dialog.targetUser?.let(onRevokeUserSession)
-                            }
-                            SensitiveOwnerActionType.TOGGLE_MAINTENANCE -> {
-                                maintenanceMode = !maintenanceMode
-                            }
-                        }
-                        confirmDialog = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
-                ) {
-                    Text("Confirm")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDialog = null }) {
-                    Text("Cancel")
-                }
-            },
-        )
+                            confirmDialog = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CoralAlert),
+                    ) {
+                        Text("Confirm")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDialog = null }) {
+                        Text("Cancel")
+                    }
+                },
+            )
+        }
     }
 
     Box(
@@ -192,11 +195,11 @@ fun OwnerDashboardScreen(
             ) {
                 Column {
                     Text(
-                        text = if (isOwner) "SUPER OWNER" else "TELEMETRY",
+                        text = if (isOwner) "SUPER OWNER" else "SYSTEM STATUS",
                         style = MaterialTheme.typography.headlineMedium,
                     )
                     Text(
-                        text = profile?.email ?: "Authenticated Workspace",
+                        text = if (isOwner) "Verified Backend Workspace" else "Direct Local Mode",
                         style = MaterialTheme.typography.labelSmall,
                         color = CyanPulse,
                     )
@@ -223,7 +226,7 @@ fun OwnerDashboardScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isOwner) "OWNER VERIFIED" else "MEMBER",
+                            text = if (isOwner) "OWNER VERIFIED" else "ASSISTANT READY",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isOwner) VioletAurora else CyanPulse,
                         )
@@ -246,7 +249,7 @@ fun OwnerDashboardScreen(
                 )
                 TelemetryCard(
                     title = "SESSIONS",
-                    value = "${sessions.size} Synced",
+                    value = "${sessions.size} Saved",
                     icon = Icons.Rounded.Speed,
                     accent = VioletAurora,
                     modifier = Modifier.weight(1f),
@@ -493,16 +496,6 @@ fun OwnerDashboardScreen(
                             color = VioletAurora,
                         )
 
-                        if (ownerConfigState is UiState.Loading) {
-                            CircularProgressIndicator(color = CyanPulse, modifier = Modifier.size(24.dp))
-                        } else if (ownerConfigState is UiState.Error) {
-                            Text(
-                                text = ownerConfigState.message,
-                                color = CoralAlert,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -679,25 +672,37 @@ fun OwnerDashboardScreen(
                         .fillMaxWidth()
                         .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)),
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "ZERO-TRUST ROLE ISOLATION",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CyanPulse,
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = CyanPulse,
+                            modifier = Modifier.size(22.dp),
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Global governance controls are restricted to verified Super Owner accounts. Your personal sessions, voice settings, and audit logs remain securely isolated.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "OWNER CONTROLS PROTECTED",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CyanPulse,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Administrative Owner actions are disabled when running in unauthenticated direct-access mode without verified backend authorization.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
 
-            // Security & Audit Trail
+            // Activity & Audit Trail
             Text(
-                text = "SECURITY & AUDIT MONITOR",
+                text = "ACTIVITY & DIAGNOSTIC LOG",
                 style = MaterialTheme.typography.labelMedium,
                 color = CyanPulse,
             )
@@ -716,7 +721,7 @@ fun OwnerDashboardScreen(
                                 .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp)),
                         ) {
                             Text(
-                                text = "No security or telemetry events recorded yet.",
+                                text = "No activity or telemetry events recorded yet.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),

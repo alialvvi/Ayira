@@ -20,20 +20,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -52,17 +45,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import coil.compose.AsyncImage
 import com.example.data.MODEL_FALLBACK
 import com.example.data.MODEL_PRIMARY
 import com.example.model.UiState
-import com.example.model.UserProfile
 import com.example.model.VoiceSettings
 import com.example.ui.theme.AmberWarm
 import com.example.ui.theme.CoralAlert
@@ -77,16 +66,13 @@ import java.util.Locale
 
 @Composable
 fun VoiceSettingsScreen(
-    profileState: UiState<UserProfile?>,
     voiceSettingsState: UiState<VoiceSettings>,
     wakeServiceActive: Boolean,
     wakeHeardPreview: String,
     onSaveSettings: (VoiceSettings) -> Unit,
-    onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val profile = (profileState as? UiState.Success)?.data
     val settings = (voiceSettingsState as? UiState.Success)?.data ?: VoiceSettings()
 
     var wakeWordEnabled by remember(settings) { mutableStateOf(settings.wakeWordEnabled) }
@@ -200,58 +186,6 @@ fun VoiceSettingsScreen(
                 text = "VOICE, LANGUAGE & PERMISSIONS",
                 style = MaterialTheme.typography.headlineMedium,
             )
-
-            // Account card
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = ObsidianSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val photo = profile?.photoUrl
-                    if (!photo.isNullOrBlank()) {
-                        AsyncImage(
-                            model = photo,
-                            contentDescription = "User avatar",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape),
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(CyanPulse.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Person,
-                                contentDescription = "User avatar",
-                                tint = CyanPulse,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = profile?.displayName ?: "Authenticated User",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            text = profile?.email ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
 
             // Permissions Center & Floating Companion
             Surface(
@@ -562,28 +496,6 @@ fun VoiceSettingsScreen(
                         Text("Save Voice Profile")
                     }
                 }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    WakeWordService.stop(context)
-                    FloatingCompanionService.stop(context)
-                    onSignOut()
-                },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("sign_out_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Logout,
-                    contentDescription = null,
-                    tint = CoralAlert,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Sign Out", color = CoralAlert)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
