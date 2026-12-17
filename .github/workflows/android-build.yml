@@ -46,7 +46,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore Firebase & Build Configuration
+      - name: Restore & Validate Firebase Configuration
         env:
           FIREBASE_CONFIGURATION: ${{ secrets.FIREBASE_CONFIGURATION }}
           GEMINI_BACKEND_SECRET: ${{ secrets.GEMINI_BACKEND_SECRET }}
@@ -59,8 +59,24 @@ jobs:
             exit 1
           fi
 
-          python3 -c 'import json, sys; d=json.load(open("app/google-services.json", encoding="utf-8")); assert isinstance(d, dict) and d.get("project_info", {}).get("project_id") and isinstance(d.get("client"), list) and len(d["client"]) > 0' || { echo "::error::app/google-services.json is empty or malformed. Store the valid google-services.json JSON in the FIREBASE_CONFIGURATION GitHub Secret or commit the valid file."; exit 1; }
-          echo "Verified valid app/google-services.json structure."
+          python3 - <<'PY'
+          import json, sys
+          try:
+              with open("app/google-services.json", encoding="utf-8") as f:
+                  data = json.load(f)
+              project_id = data.get("project_info", {}).get("project_id", "")
+              clients = data.get("client", [])
+              packages = [
+                  c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+                  for c in clients if isinstance(c, dict)
+              ]
+              if not project_id or "com.aistudio.aaiyra.vqwzkm" not in packages:
+                  raise ValueError(f"Expected package com.aistudio.aaiyra.vqwzkm, found packages={packages}")
+              print(f"Verified valid google-services.json for project={project_id} package=com.aistudio.aaiyra.vqwzkm")
+          except Exception as exc:
+              print(f"::error::app/google-services.json is empty, malformed, or mismatched ({exc}). Store the valid google-services.json JSON in the FIREBASE_CONFIGURATION GitHub Secret.", file=sys.stderr)
+              sys.exit(1)
+          PY
 
           if [ -n "$GEMINI_BACKEND_SECRET" ]; then
             printf '%s\n' "$GEMINI_BACKEND_SECRET" > .env
@@ -80,7 +96,7 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
             echo "Generated ephemeral CI debug.keystore for debugConfig."
           fi
 
